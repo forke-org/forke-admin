@@ -231,6 +231,8 @@ export async function createBroadcastApprovalAction(data: {
   readingMinutes?: number | null
   improvements?: string[] | null
   fixes?: string[] | null
+  /** The item just went from draft to published, so how long ago it was created doesn't matter. */
+  justPublished?: boolean
 }): Promise<{ success: boolean; id?: string }> {
   try {
     await ensureAdmin()
@@ -254,7 +256,7 @@ export async function createBroadcastApprovalAction(data: {
     }
 
     // Guard: Never create broadcast approvals for old/historical blogs or changelogs
-    if (await isContentOld(data.type, data.contentId)) {
+    if (await isContentOld(data.type, data.contentId, new Date(), data.justPublished === true)) {
       return { success: true }
     }
 
@@ -314,6 +316,9 @@ export async function syncBroadcastApprovalOnUpdateAction(data: {
   improvements?: string[] | null
   fixes?: string[] | null
   isPublished: boolean
+  /** True when this save moved the item from draft to published. A draft can sit for days
+   *  before it's published, so its age must not make it count as an old item. */
+  justPublished?: boolean
 }): Promise<{ success: boolean; status?: string }> {
   try {
     await ensureAdmin()
@@ -356,7 +361,7 @@ export async function syncBroadcastApprovalOnUpdateAction(data: {
       // If content is an old item, do NOT transition to pending on republish/save.
       // A record that is only parked in 'draft' was created while the item was fresh,
       // so unpublish + republish must bring it back regardless of when it was first published.
-      const isOld = await isContentOld(data.type, data.contentId, new Date(), record.status === 'draft')
+      const isOld = await isContentOld(data.type, data.contentId, new Date(), record.status === 'draft' || data.justPublished === true)
       if (isOld) {
         const nextStatus = record.status === 'pending' ? 'dismissed' : record.status
         await db
@@ -400,7 +405,7 @@ export async function syncBroadcastApprovalOnUpdateAction(data: {
     } else {
       // No existing record.
       // If it is an old item, NEVER create a broadcast approval request!
-      const isOld = await isContentOld(data.type, data.contentId)
+      const isOld = await isContentOld(data.type, data.contentId, new Date(), data.justPublished === true)
       if (isOld) {
         return { success: true, status: 'dismissed' }
       }
