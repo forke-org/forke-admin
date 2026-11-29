@@ -199,12 +199,20 @@ export async function updateChangelogAction(id: string, input: Partial<Changelog
   }
 }
 
+/** Deletes a changelog's media from R2, along with the poster frames saved next to a video. */
+async function deleteMediaFiles(mediaUrl: string): Promise<boolean> {
+  const { deleteFileByUrl } = await import('@/lib/r2')
+  const { posterFor } = await import('@/lib/media')
+  const extras = [posterFor(mediaUrl, 'clean'), posterFor(mediaUrl, 'play')].filter((u): u is string => !!u)
+  const [main] = await Promise.all([deleteFileByUrl(mediaUrl), ...extras.map((u) => deleteFileByUrl(u).catch(() => false))])
+  return main
+}
+
 export async function deleteChangelogMediaAction(mediaUrl: string) {
   await ensureAdmin()
   try {
     if (!mediaUrl) return { success: true }
-    const { deleteFileByUrl } = await import('@/lib/r2')
-    const deleted = await deleteFileByUrl(mediaUrl)
+    const deleted = await deleteMediaFiles(mediaUrl)
     return { success: true, deleted }
   } catch (err: any) {
     console.error('Failed to delete media from R2:', err)
@@ -217,8 +225,7 @@ export async function deleteChangelogAction(id: string) {
   try {
     const [existing] = await db.select().from(changelogs).where(eq(changelogs.id, id)).limit(1)
     if (existing?.mediaUrl) {
-      const { deleteFileByUrl } = await import('@/lib/r2')
-      await deleteFileByUrl(existing.mediaUrl).catch((err) => {
+      await deleteMediaFiles(existing.mediaUrl).catch((err) => {
         console.error('Failed to delete media from R2 upon changelog deletion:', err)
       })
     }
@@ -287,11 +294,10 @@ export async function bulkDeleteChangelogsAction(ids: string[]) {
       .from(changelogs)
       .where(inArray(changelogs.id, ids))
 
-    const { deleteFileByUrl } = await import('@/lib/r2')
     await Promise.all(
       list
         .filter((item) => !!item.mediaUrl)
-        .map((item) => deleteFileByUrl(item.mediaUrl!).catch(() => {}))
+        .map((item) => deleteMediaFiles(item.mediaUrl!).catch(() => {}))
     )
 
     const { deleteBroadcastApprovalByContentIdAction } = await import('./actions/broadcast-actions')

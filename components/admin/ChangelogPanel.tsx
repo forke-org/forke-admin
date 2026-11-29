@@ -10,7 +10,7 @@
  * commercial license from Forke Inc. is strictly prohibited.
  */
 
-import { posterFor } from '@/lib/media'
+import { isVideoUrl, posterFor } from '@/lib/media'
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import {
   Plus, Search, Edit3, Pencil, Trash2, Globe, Eye, EyeOff,
@@ -557,7 +557,15 @@ function ChangelogListView({
                       {row.mediaUrl ? (
                         <div className="h-9 w-12 shrink-0 overflow-hidden rounded-md border border-[var(--color-border)] bg-white/[0.02]">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={row.mediaUrl} alt="" className="h-full w-full object-cover" />
+                          {isVideoUrl(row.mediaUrl) ? (
+                            posterFor(row.mediaUrl) ? (
+                              <img src={posterFor(row.mediaUrl)} alt="" className="h-full w-full object-cover" />
+                            ) : (
+                              <video src={row.mediaUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                            )
+                          ) : (
+                            <img src={row.mediaUrl} alt="" className="h-full w-full object-cover" />
+                          )}
                         </div>
                       ) : null}
                       <div className="min-w-0">
