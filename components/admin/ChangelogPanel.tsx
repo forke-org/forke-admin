@@ -10,6 +10,7 @@
  * commercial license from Forke Inc. is strictly prohibited.
  */
 
+import { posterFor } from '@/lib/media'
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import {
   Plus, Search, Edit3, Pencil, Trash2, Globe, Eye, EyeOff,
@@ -843,7 +844,7 @@ function ChangelogEditorView({ id, onBack, onSaved }: EditorProps) {
       if (res.ok && data.url) {
         setMediaUrl(data.url)
         setMediaType(data.mediaType || (file.type.startsWith('video/') ? 'video' : 'image'))
-        toast('Media uploaded to R2.', 'success')
+        toast(file.type.startsWith('video/') ? 'Video converted to WebM and uploaded to R2.' : 'Media uploaded to R2.', 'success')
       } else {
         toast(data.error || 'Upload failed.', 'error')
       }
@@ -1230,7 +1231,7 @@ function ChangelogEditorView({ id, onBack, onSaved }: EditorProps) {
             >
               {mediaUrl ? (
                 mediaType === 'video' || mediaUrl.match(/\.(mp4|webm|mov)$/i) ? (
-                  <video src={mediaUrl} controls className="w-full h-full object-cover" />
+                  <video src={mediaUrl} poster={posterFor(mediaUrl)} preload="metadata" controls className="w-full h-full object-cover" />
                 ) : (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img src={mediaUrl} alt="Release Preview" className="w-full h-full object-cover" />
@@ -1274,7 +1275,7 @@ function ChangelogEditorView({ id, onBack, onSaved }: EditorProps) {
                 <Upload className="h-3.5 w-3.5 text-accent" />
                 <span>
                   {uploading
-                    ? 'Uploading to R2…'
+                    ? 'Uploading… videos are converted first, up to a minute'
                     : mediaUrl
                     ? 'Change Banner (Cloudflare R2)'
                     : 'Upload Image / Video (Cloudflare R2)'}
@@ -1387,6 +1388,7 @@ function ChangelogEditorView({ id, onBack, onSaved }: EditorProps) {
             {mediaType === 'video' || mediaUrl.match(/\.(mp4|webm|mov)$/i) ? (
               <video
                 src={mediaUrl}
+                poster={posterFor(mediaUrl)}
                 controls
                 autoPlay
                 className="w-auto h-auto max-w-full max-h-[85vh] object-contain rounded-xl border border-[var(--color-border-strong)] shadow-[0_25px_70px_rgba(0,0,0,0.9)] block"
