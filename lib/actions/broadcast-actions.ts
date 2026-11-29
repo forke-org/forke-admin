@@ -181,10 +181,12 @@ export async function getPendingBroadcastApprovalsAction(): Promise<{
 
     const subscriberCount = subRows[0]?.count || 0
 
-    // Filter out any approval item for old content or content that is no longer valid
+    // Drop approvals whose content was deleted or has since been replaced by a newer post.
+    // Whether the content was fresh enough to ask was already decided when the approval was
+    // created (a draft may be published long after it was written), so age isn't checked again.
     const validApprovals: BroadcastApprovalItem[] = []
     for (const item of approvalRows) {
-      const isOld = await isContentOld(item.type as any, item.contentId, item.createdAt)
+      const isOld = await isContentOld(item.type as any, item.contentId, item.createdAt, true)
       if (isOld) {
         // Silently dismiss stale approval for old content so it leaves the queue
         await db
