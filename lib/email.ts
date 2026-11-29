@@ -8,6 +8,8 @@
  * commercial license from Forke Inc. is strictly prohibited.
  */
 
+import { isVideoUrl, posterFor } from './media'
+
 /**
  * Forke transactional email system.
  *
@@ -935,6 +937,25 @@ export interface ChangelogBlocks {
   highlights: string
 }
 
+/**
+ * The changelog's banner. Email clients can't play video, so a video shows its poster frame
+ * (with a play button drawn on it) linked to the changelog page, plus a "Watch the video" link.
+ * Uploads from before posters existed fall back to a plain "Watch the release video" card.
+ */
+function changelogMedia(url: string, title: string, changelogUrl: string): string {
+  const frame = (inner: string) =>
+    `<tr><td class="email-media-td email-pad" style="padding:0 20px;line-height:0;font-size:0;"><div style="border-radius:12px;overflow:hidden;border:1px solid ${BRAND.hairlineSoft};">${inner}</div></td></tr>`
+  if (!isVideoUrl(url)) return frame(blogImg(url, title, changelogUrl, 12))
+
+  const watch = `<tr><td class="email-pad" style="padding:10px 20px 0;"><a href="${changelogUrl}" target="_blank" style="font-family:${BRAND.mono};font-size:10.5px;letter-spacing:0.12em;text-transform:uppercase;color:${BRAND.accent};text-decoration:none;">&#9654;&nbsp; Watch the video on forke.space</a></td></tr>`
+  const poster = posterFor(url, 'play')
+  if (poster) return frame(blogImg(poster, `${title} (video)`, changelogUrl, 12)) + watch
+
+  return frame(
+    `<a href="${changelogUrl}" target="_blank" style="text-decoration:none;display:block;line-height:normal;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${BRAND.card};"><tr><td align="center" style="padding:44px 20px;font-family:${BRAND.sans};font-size:14px;font-weight:600;color:${BRAND.textHigh};">&#9654;&nbsp; Watch the release video</td></tr></table></a>`,
+  )
+}
+
 /** The changelog's variable sections, shared by the live email and the Forke Mail template data. */
 export function changelogBlocks(data: Pick<ChangelogEmailData, 'title' | 'description' | 'improvements' | 'fixes' | 'mediaUrl'>, changelogUrl: string): ChangelogBlocks {
   const improvementsList = (data.improvements || []).filter((s) => s.trim())
@@ -967,9 +988,7 @@ export function changelogBlocks(data: Pick<ChangelogEmailData, 'title' | 'descri
     `
   }
 
-  const media = data.mediaUrl
-    ? `<tr><td class="email-media-td email-pad" style="padding:0 20px;line-height:0;font-size:0;"><div style="border-radius:12px;overflow:hidden;border:1px solid ${BRAND.hairlineSoft};">${blogImg(data.mediaUrl, data.title, changelogUrl, 12)}</div></td></tr>`
-    : ''
+  const media = data.mediaUrl ? changelogMedia(data.mediaUrl, data.title, changelogUrl) : ''
 
   const paragraphs = (data.description || '')
     .split(/\n\s*\n/)
