@@ -186,6 +186,7 @@ export async function updateChangelogAction(id: string, input: Partial<Changelog
       mediaUrl: updated.mediaUrl,
       mediaType: updated.mediaType as any,
       isPublished: updated.isPublished,
+      justPublished: !!existing && !existing.isPublished && updated.isPublished,
     }).catch((err) => console.error('Failed to sync broadcast approval on changelog update:', err))
 
     revalidatePath('/changelog')
@@ -249,6 +250,7 @@ export async function deleteChangelogAction(id: string) {
 export async function toggleChangelogPublishAction(id: string, isPublished: boolean) {
   await ensureAdmin()
   try {
+    const [before] = await db.select({ isPublished: changelogs.isPublished }).from(changelogs).where(eq(changelogs.id, id)).limit(1)
     const [updated] = await db
       .update(changelogs)
       .set({ isPublished, updatedAt: new Date() })
@@ -274,6 +276,7 @@ export async function toggleChangelogPublishAction(id: string, isPublished: bool
       mediaUrl: updated.mediaUrl,
       mediaType: updated.mediaType as any,
       isPublished: updated.isPublished,
+      justPublished: !!before && !before.isPublished && updated.isPublished,
     }).catch((err) => console.error('Failed to sync broadcast approval on toggle publish:', err))
 
     revalidatePath('/changelog')
@@ -354,6 +357,7 @@ export async function bulkSetChangelogPublishAction(ids: string[], isPublished: 
         mediaUrl: item.mediaUrl,
         mediaType: item.mediaType as any,
         isPublished,
+        justPublished: !item.isPublished && isPublished,
       }).catch((err) => console.error('Failed to sync broadcast approval in bulk:', err))
     }
 
