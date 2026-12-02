@@ -695,6 +695,233 @@ export function buildStatusConfirmEmail(): string {
   })
 }
 
+/** Label/value rows for receipts and plan details. */
+function detailsTable(rows: [string, string][]): string {
+  const body = rows
+    .map(
+      ([label, value], i) => `
+        <tr>
+          <td style="padding:12px 18px;${i ? `border-top:1px solid ${BRAND.hairlineSoft};` : ''}font-family:${BRAND.sans};font-size:13px;color:${BRAND.textMuted};">${label}</td>
+          <td align="right" style="padding:12px 18px;${i ? `border-top:1px solid ${BRAND.hairlineSoft};` : ''}font-family:${BRAND.sans};font-size:14px;font-weight:500;color:${BRAND.textHigh};">${value}</td>
+        </tr>`
+    )
+    .join('')
+  return `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 24px 0;border:1px solid ${BRAND.hairline};border-radius:14px;background:${BRAND.cardSoft};">
+      ${body}
+    </table>
+  `
+}
+
+type BillingEmail = { title: string; preheader: string; lead: string; accent: string; body: string }
+
+function billingEmail(e: BillingEmail): string {
+  return emailShell({
+    title: e.title,
+    preheader: e.preheader,
+    banner: 'main-banner.png',
+    footerLabel: 'Forke Mail',
+    footerExtra: `<p style="font-family:${BRAND.sans};font-size:11px;line-height:1.6;color:${BRAND.textFaint};margin:14px 0 0 0;">
+         You're getting this because you own the {{project}} project on Forke Mail. Billing emails are part of your account and can't be turned off.
+         Questions? Reply to <a href="mailto:support@forke.space" style="color:${BRAND.textMuted};text-decoration:underline;">support@forke.space</a>.
+       </p>`,
+    bodyHtml: `
+      ${heading(e.lead, e.accent)}
+      ${e.body}
+    `,
+  })
+}
+
+/** Billing lifecycle emails sent by Forke Mail (template names `billing-<kind>`). */
+export function forkeMailBillingTemplates(): ForkeMailTemplateSource[] {
+  const hi = p('Hi {{name}},')
+  const billingButton = buttonPrimary('{{billing_url}}', 'Open billing')
+  return [
+    {
+      name: 'billing-subscription-started',
+      subject: "You're on the {{plan_name}} plan",
+      html: billingEmail({
+        title: "You're on the {{plan_name}} plan",
+        preheader: 'Payment received. {{project}} is now on {{plan_name}}.',
+        lead: 'Welcome to {{plan_name}}.',
+        accent: 'Your payment went through.',
+        body: `
+          ${hi}
+          ${p('Thanks for subscribing. <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> is now on the {{plan_name}} plan, with {{monthly_emails}} emails a month and no daily limit. Your new limits apply right away.')}
+          ${detailsTable([['Plan', '{{plan_name}}'], ['Billing', '{{cycle}}'], ['Paid today', '{{amount}}'], ['Next renewal', '{{next_renewal}}'], ['Payment ID', '{{payment_id}}']])}
+          ${billingButton}
+          ${p('You can see invoices, change plans or cancel anytime from Billing.', 0)}
+        `,
+      }),
+    },
+    {
+      name: 'billing-payment-receipt',
+      subject: 'Receipt for your {{plan_name}} plan',
+      html: billingEmail({
+        title: 'Receipt for your {{plan_name}} plan',
+        preheader: 'We received {{amount}} for {{project}}.',
+        lead: 'Payment received.',
+        accent: 'Thanks for staying with us.',
+        body: `
+          ${hi}
+          ${p('Your {{plan_name}} plan for <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> has renewed. Here is your receipt.')}
+          ${detailsTable([['Plan', '{{plan_name}}'], ['Billing', '{{cycle}}'], ['Amount', '{{amount}}'], ['Next renewal', '{{next_renewal}}'], ['Payment ID', '{{payment_id}}']])}
+          ${billingButton}
+        `,
+      }),
+    },
+    {
+      name: 'billing-payment-failed',
+      subject: "Your Forke Mail payment didn't go through",
+      html: billingEmail({
+        title: "Your Forke Mail payment didn't go through",
+        preheader: 'We could not charge {{amount}} for {{project}}. Your plan is still active for now.',
+        lead: "Your payment didn't go through.",
+        accent: 'Your plan is still active.',
+        body: `
+          ${hi}
+          ${p('We tried to charge <strong style="color:#F4F4F5;font-weight:600;">{{amount}}</strong> for the {{plan_name}} plan on {{project}}, but the payment failed. This usually means the card expired, the UPI mandate was paused, or the bank declined it.')}
+          ${calloutBox('What happens next', 'Razorpay will retry the payment automatically over the next few days. If every retry fails, {{project}} moves to the Hobby plan and sending is limited to 100 emails a day.')}
+          ${p('Updating your payment method now keeps everything running without interruption.')}
+          ${billingButton}
+        `,
+      }),
+    },
+    {
+      name: 'billing-subscription-halted',
+      subject: '{{project}} moved to the Hobby plan',
+      html: billingEmail({
+        title: '{{project}} moved to the Hobby plan',
+        preheader: 'We could not collect payment, so your {{plan_name}} plan is paused.',
+        lead: 'Your {{plan_name}} plan is paused.',
+        accent: "We couldn't collect payment.",
+        body: `
+          ${hi}
+          ${p('After several attempts we were unable to charge your payment method, so <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> has moved to the Hobby plan.')}
+          ${calloutBox('What this means', 'You can keep sending up to 100 emails a day and 3,000 a month. Your contacts, templates, domains and history are all still there.')}
+          ${p('Choose a plan again whenever you are ready and your limits come back straight away.')}
+          ${buttonPrimary('{{billing_url}}', 'Choose a plan')}
+        `,
+      }),
+    },
+    {
+      name: 'billing-cancellation-scheduled',
+      subject: 'Your {{plan_name}} plan will end on {{period_end}}',
+      html: billingEmail({
+        title: 'Your {{plan_name}} plan will end on {{period_end}}',
+        preheader: 'Your plan stays active until {{period_end}}. No more charges after that.',
+        lead: "We've cancelled your renewal.",
+        accent: 'Your plan runs until {{period_end}}.',
+        body: `
+          ${hi}
+          ${p('Your {{plan_name}} plan for <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> will not renew. You keep every {{plan_name}} limit until <strong style="color:#F4F4F5;font-weight:600;">{{period_end}}</strong>, and you will not be charged again.')}
+          ${p('After that, {{project}} moves to the Hobby plan. Nothing is deleted.')}
+          ${buttonPrimary('{{billing_url}}', 'Keep my plan')}
+          ${p('Changed your mind? Choose the plan again from Billing before {{period_end}}.', 0)}
+        `,
+      }),
+    },
+    {
+      name: 'billing-subscription-ended',
+      subject: '{{project}} is now on the Hobby plan',
+      html: billingEmail({
+        title: '{{project}} is now on the Hobby plan',
+        preheader: 'Your {{plan_name}} plan has ended.',
+        lead: 'Your {{plan_name}} plan has ended.',
+        accent: "You're on Hobby now.",
+        body: `
+          ${hi}
+          ${p('<strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> is now on the Hobby plan: 3,000 emails a month and 100 a day. Your contacts, templates, domains and history are all still there.')}
+          ${p('Thanks for using {{plan_name}}. You can come back to it, or any other plan, at any time.')}
+          ${buttonPrimary('{{pricing_url}}', 'See plans')}
+        `,
+      }),
+    },
+    {
+      name: 'billing-trial-ending',
+      subject: 'Your Team trial ends on {{trial_end}}',
+      html: billingEmail({
+        title: 'Your Team trial ends on {{trial_end}}',
+        preheader: 'Choose a plan to keep your limits after {{trial_end}}.',
+        lead: 'Your trial ends soon.',
+        accent: 'Pick a plan to keep going.',
+        body: `
+          ${hi}
+          ${p('Your free Team trial for <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> ends on <strong style="color:#F4F4F5;font-weight:600;">{{trial_end}}</strong>. Choose a plan before then to keep sending without daily limits.')}
+          ${detailsTable([['Indie', '20,000 emails a month'], ['Team', '60,000 emails a month'], ['Business', '200,000 emails a month']])}
+          ${p('If you do nothing, {{project}} moves to the Hobby plan (3,000 emails a month) and keeps working.')}
+          ${buttonPrimary('{{billing_url}}', 'Choose a plan')}
+        `,
+      }),
+    },
+    {
+      name: 'billing-trial-ended',
+      subject: 'Your Team trial has ended',
+      html: billingEmail({
+        title: 'Your Team trial has ended',
+        preheader: '{{project}} is now on the Hobby plan.',
+        lead: 'Your trial has ended.',
+        accent: "You're on Hobby now.",
+        body: `
+          ${hi}
+          ${p('Your Team trial for <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> is over, so it has moved to the Hobby plan: 3,000 emails a month and 100 a day. Everything you set up is still there.')}
+          ${p('Upgrade any time to get your limits back.')}
+          ${buttonPrimary('{{billing_url}}', 'Choose a plan')}
+        `,
+      }),
+    },
+    {
+      name: 'billing-usage-extra',
+      subject: "You've used your {{included}} included emails",
+      html: billingEmail({
+        title: "You've used your {{included}} included emails",
+        preheader: 'Sending continues. Extra emails are {{overage_rate}}.',
+        lead: "You've used your included emails.",
+        accent: 'Sending continues.',
+        body: `
+          ${hi}
+          ${p('<strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> has sent {{used}} emails this month, past the {{included}} included in your {{plan_name}} plan. Nothing is paused: extra emails are billed at {{overage_rate}} with your next renewal.')}
+          ${detailsTable([['Sent this month', '{{used}}'], ['Included', '{{included}}'], ['Monthly limit', '{{ceiling}}'], ['Resets on', '{{reset_date}}']])}
+          ${p('Sending pauses at {{ceiling}} emails until {{reset_date}}. If you regularly send this much, a bigger plan costs less than extra emails.')}
+          ${billingButton}
+        `,
+      }),
+    },
+    {
+      name: 'billing-usage-limit',
+      subject: '{{project}} reached its monthly email limit',
+      html: billingEmail({
+        title: '{{project}} reached its monthly email limit',
+        preheader: 'Sending is paused until {{reset_date}}. Upgrade to resume now.',
+        lead: "You've hit this month's limit.",
+        accent: 'Sending is paused.',
+        body: `
+          ${hi}
+          ${p('<strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> has sent {{used}} emails this month, the most the {{plan_name}} plan allows. New emails are paused until <strong style="color:#F4F4F5;font-weight:600;">{{reset_date}}</strong>.')}
+          ${calloutBox('Resume now', 'Upgrade to a bigger plan and sending starts again straight away. Queued broadcasts pick up where they left off.')}
+          ${buttonPrimary('{{billing_url}}', 'Upgrade plan')}
+        `,
+      }),
+    },
+    {
+      name: 'billing-dedicated-ip-active',
+      subject: 'Your dedicated IP add-on is active',
+      html: billingEmail({
+        title: 'Your dedicated IP add-on is active',
+        preheader: 'Payment received for the dedicated IP add-on on {{project}}.',
+        lead: 'Dedicated IP added.',
+        accent: 'Payment received.',
+        body: `
+          ${hi}
+          ${p('Thanks. The dedicated IP add-on is now active on <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong>. We warm new IPs up gradually, so your mail moves onto it over the next few weeks while delivery stays steady.')}
+          ${detailsTable([['Add-on', 'Dedicated IP (monthly)'], ['Paid today', '{{amount}}'], ['Next renewal', '{{next_renewal}}'], ['Payment ID', '{{payment_id}}']])}
+          ${billingButton}
+        `,
+      }),
+    },
+  ]
+}
+
 function templateHtml(build: () => string): string {
   exportSlots = { date: '{{date}}', recentPosts: '{{{recent_posts}}}' }
   try {
@@ -706,6 +933,7 @@ function templateHtml(build: () => string): string {
 
 export function forkeMailTemplateSources(): ForkeMailTemplateSource[] {
   return [
+    ...forkeMailBillingTemplates(),
     { name: 'waitlist-welcome', subject: 'Welcome to the Forke Waitlist!', html: templateHtml(() => buildWelcomeEmail()) },
     { name: 'waitlist-follow-up', subject: 'What’s happening at Forke', html: templateHtml(() => buildWaitlistFollowUpEmail()) },
     { name: 'admin-invitation', subject: 'Action Required: Complete your Forke Admin Setup', html: templateHtml(() => buildAdminInvitationEmail('{{name}}', '{{invite_link}}')) },
