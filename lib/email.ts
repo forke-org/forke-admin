@@ -351,6 +351,12 @@ function resolveMarketingUrl(): string {
   return url
 }
 
+export function editorialEmailUrl(path: string): string {
+  const url = new URL(path, resolveMarketingUrl())
+  url.searchParams.set('source', 'email')
+  return url.toString()
+}
+
 /**
  * Posts an email through Forke Mail. Fail-soft: logs and returns false, never throws,
  * so a Forke Mail outage can never block the underlying action.
@@ -1519,8 +1525,7 @@ export async function sendBlogPublishedBroadcast(blog: {
   if (!audienceId) return { success: false, sentCount: 0 }
   const synced = await syncContactsToAudience(audienceId, emails, apiKey)
 
-  const baseUrl = resolveMarketingUrl()
-  const url = `${baseUrl}/blogs/${blog.slug}`
+  const url = editorialEmailUrl(`/blogs/${blog.slug}`)
 
   // Latest 3 OTHER published posts, newest first, for the "Latest from the blog"
   // section. Best-effort: a query failure just omits the section.
@@ -1641,8 +1646,7 @@ export async function sendChangelogPublishedBroadcast(changelog: {
   if (!audienceId) return { success: false, sentCount: 0, error: 'Failed to ensure Forke Mail audience.' }
   const synced = await syncContactsToAudience(audienceId, emails, apiKey)
 
-  const baseUrl = resolveMarketingUrl()
-  const changelogUrl = `${baseUrl}/changelog`
+  const changelogUrl = editorialEmailUrl('/changelog')
   const recentPosts = await getRecentPostsForEmail()
 
   const blocks = changelogBlocks(
@@ -1743,13 +1747,12 @@ export async function getRecentPostsForEmail(excludeSlug?: string): Promise<Blog
       .where(condition)
       .orderBy(desc(blogs.publishedAt))
       .limit(3)
-    const baseUrl = resolveMarketingUrl()
     return rows.map((r) => ({
       title: r.title,
       excerpt: r.excerpt,
       coverImage: r.coverImage,
       readingMinutes: r.readingMinutes,
-      url: `${baseUrl}/blogs/${r.slug}`,
+      url: editorialEmailUrl(`/blogs/${r.slug}`),
     }))
   } catch (err) {
     console.error('Failed to load recent posts for email:', err)

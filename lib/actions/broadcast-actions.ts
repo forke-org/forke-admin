@@ -749,14 +749,13 @@ export async function getBroadcastEmailPreviewHtmlAction(params: {
 }): Promise<{ success: boolean; html: string; subject: string; isPublished?: boolean; error?: string }> {
   try {
     await ensureAdmin()
-    const { buildBlogEmail, buildChangelogEmail, getRecentPostsForEmail } = await import('@/lib/email')
+    const { buildBlogEmail, buildChangelogEmail, editorialEmailUrl, getRecentPostsForEmail } = await import('@/lib/email')
     const isDraft = params.isPublished === false
     const subjectPrefix = isDraft ? '[Draft Preview] ' : ''
-    const baseUrl = 'https://www.forke.space'
     const recentPosts = await getRecentPostsForEmail(params.type === 'blog' ? params.slug : undefined)
 
     if (params.type === 'blog') {
-      const blogUrl = params.slug ? `${baseUrl}/blogs/${params.slug}` : `${baseUrl}/blogs`
+      const blogUrl = editorialEmailUrl(params.slug ? `/blogs/${params.slug}` : '/blogs')
       const html = buildBlogEmail({
         title: params.title,
         url: blogUrl,
@@ -775,9 +774,7 @@ export async function getBroadcastEmailPreviewHtmlAction(params: {
         isPublished: params.isPublished,
       }
     } else {
-      const changelogUrl = params.slug
-        ? `${baseUrl}/changelog#${params.slug}`
-        : `${baseUrl}/changelog`
+      const changelogUrl = editorialEmailUrl(params.slug ? `/changelog#${params.slug}` : '/changelog')
 
       const html = buildChangelogEmail({
         title: params.title,
