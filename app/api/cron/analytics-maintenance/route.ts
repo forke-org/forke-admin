@@ -22,51 +22,59 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    // 1. Roll up recent visits into analytics_daily_rollups
-    await db.execute(sql`
-      INSERT INTO analytics_daily_rollups (date, page_group, source, country, is_bot, bot_category, bot_name, visit_count, unique_sessions)
-      SELECT 
-        DATE(created_at) as date,
-        CASE 
-          WHEN landing_path = '/' THEN 'home'
-          WHEN landing_path LIKE '/docs%' THEN 'docs'
-          WHEN landing_path LIKE '/pricing%' THEN 'pricing'
-          WHEN landing_path LIKE '/checkout%' THEN 'checkout'
-          WHEN landing_path LIKE '/blog%' THEN 'blog'
-          WHEN bot_category = 'malicious_scanner' THEN 'scanner_probe'
-          WHEN landing_path LIKE '/robots.txt%' OR landing_path LIKE '/sitemap%' THEN 'meta'
-          ELSE 'profile'
-        END as page_group,
-        CASE
-          WHEN is_bot THEN COALESCE(source, 'direct')
-          WHEN COALESCE(NULLIF(source, ''), 'direct') <> 'direct' THEN source
-          WHEN referrer ~* 'google|bing|yahoo|duckduckgo|brave|ecosia|baidu|startpage|kagi' THEN 'organic'
-          WHEN user_agent_snippet ~* '(whatsapp|wa\.me)' THEN 'whatsapp'
-          WHEN user_agent_snippet ~* 'instagram' THEN 'instagram'
-          WHEN user_agent_snippet ~* 'linkedin' THEN 'linkedin'
-          WHEN user_agent_snippet ~* '(fban|fbav|fb_iab|fbios|fb4a)' THEN 'facebook'
-          WHEN user_agent_snippet ~* 'telegram' THEN 'telegram'
-          WHEN user_agent_snippet ~* '(twitter|tweetie)' THEN 'twitter'
-          WHEN user_agent_snippet ~* 'discord' THEN 'discord'
-          WHEN user_agent_snippet ~* 'slack' THEN 'slack'
-          WHEN user_agent_snippet ~* 'threads' THEN 'threads'
-          WHEN user_agent_snippet ~* '(tiktok|bytedance)' THEN 'tiktok'
-          ELSE 'direct'
-        END as source,
-        COALESCE(country, 'XX') as country,
-        is_bot,
-        bot_category,
-        bot_name,
-        COUNT(*) as visit_count,
-        COUNT(DISTINCT COALESCE(session_id, id::text)) as unique_sessions
-      FROM page_visits
-      WHERE created_at >= NOW() - INTERVAL '3 days'
-      GROUP BY 1, 2, 3, 4, 5, 6, 7
-      ON CONFLICT (date, page_group, source, country, is_bot, bot_category, bot_name)
-      DO UPDATE SET 
-        visit_count = EXCLUDED.visit_count,
-        unique_sessions = EXCLUDED.unique_sessions;
-    `)
+    // Rebuild whole days so the oldest day is never overwritten with a
+    // partial count and reattributed visits don't leave stale source buckets.
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('forke.analytics_daily_rollups'))`)
+      await tx.execute(sql`
+        DELETE FROM analytics_daily_rollups
+        WHERE date >= CURRENT_DATE - 3
+      `)
+      await tx.execute(sql`
+        INSERT INTO analytics_daily_rollups (date, page_group, source, country, is_bot, bot_category, bot_name, visit_count, unique_sessions)
+        SELECT
+          DATE(created_at) as date,
+          CASE
+            WHEN landing_path = '/' THEN 'home'
+            WHEN landing_path LIKE '/docs%' THEN 'docs'
+            WHEN landing_path LIKE '/pricing%' THEN 'pricing'
+            WHEN landing_path LIKE '/checkout%' THEN 'checkout'
+            WHEN landing_path LIKE '/blog%' THEN 'blog'
+            WHEN bot_category = 'malicious_scanner' THEN 'scanner_probe'
+            WHEN landing_path LIKE '/robots.txt%' OR landing_path LIKE '/sitemap%' THEN 'meta'
+            ELSE 'profile'
+          END as page_group,
+          CASE
+            WHEN is_bot THEN COALESCE(source, 'direct')
+            WHEN COALESCE(NULLIF(source, ''), 'direct') <> 'direct' THEN source
+            WHEN referrer ~* 'google|bing|yahoo|duckduckgo|brave|ecosia|baidu|startpage|kagi' THEN 'organic'
+            WHEN user_agent_snippet ~* '(whatsapp|wa\.me)' THEN 'whatsapp'
+            WHEN user_agent_snippet ~* 'instagram' THEN 'instagram'
+            WHEN user_agent_snippet ~* 'linkedin' THEN 'linkedin'
+            WHEN user_agent_snippet ~* '(fban|fbav|fb_iab|fbios|fb4a)' THEN 'facebook'
+            WHEN user_agent_snippet ~* 'telegram' THEN 'telegram'
+            WHEN user_agent_snippet ~* '(twitter|tweetie)' THEN 'twitter'
+            WHEN user_agent_snippet ~* 'discord' THEN 'discord'
+            WHEN user_agent_snippet ~* 'slack' THEN 'slack'
+            WHEN user_agent_snippet ~* 'threads' THEN 'threads'
+            WHEN user_agent_snippet ~* '(tiktok|bytedance)' THEN 'tiktok'
+            ELSE 'direct'
+          END as source,
+          COALESCE(country, 'XX') as country,
+          is_bot,
+          bot_category,
+          bot_name,
+          COUNT(*) as visit_count,
+          COUNT(DISTINCT COALESCE(session_id, id::text)) as unique_sessions
+        FROM page_visits
+        WHERE created_at >= CURRENT_DATE - 3
+        GROUP BY 1, 2, 3, 4, 5, 6, 7
+        ON CONFLICT (date, page_group, source, country, is_bot, bot_category, bot_name)
+        DO UPDATE SET
+          visit_count = EXCLUDED.visit_count,
+          unique_sessions = EXCLUDED.unique_sessions;
+      `)
+    })
 
     // 2. Purge raw bot visits older than 14 days
     const botPurge = await db.execute(sql`
