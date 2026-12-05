@@ -88,6 +88,8 @@ export async function GET(request: NextRequest) {
       WHERE is_bot = false AND created_at < NOW() - INTERVAL '90 days'
     `)
 
+    await db.execute(sql`DELETE FROM tracker_events WHERE created_at < CURRENT_DATE - 89`)
+
     await logAudit({
       category: 'system',
       action: 'system.analytics_maintenance_cron',

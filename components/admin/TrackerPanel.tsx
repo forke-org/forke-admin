@@ -10,9 +10,10 @@
  * commercial license from Forke Inc. is strictly prohibited.
  */
 
-import React, { useCallback, useEffect, useState, useMemo } from 'react'
+import React, { useCallback, useEffect, useState, useMemo, useRef } from 'react'
 import { MousePointerClick, Users, Target, FileText, ExternalLink, RefreshCw, ChevronLeft, ChevronRight, Radar, LineChart } from 'lucide-react'
 import { getTrackerData, getSignupSourceBreakdown, type TrackerData } from '@/lib/admin-dashboard-actions'
+import { getMailActivationAction } from '@/lib/actions/mail-users-actions'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/utils/cn'
 import WorldHeatmap, { countryName } from '@/components/admin/WorldHeatmap'
@@ -27,8 +28,8 @@ const RANGES: { label: string; days: number }[] = [
 ]
 
 const EMPTY: TrackerData = {
-  stats: { clicks: 0, visitors: 0, conversions: 0, rate: 0 },
-  series: [], funnel: [], landingPages: [], referrers: [], countries: [], recent: [],
+  stats: { clicks: 0, sessions: 0, pageviews: 0, ctaClicks: 0, subscribers: 0 },
+  series: [], funnel: [], sources: [], campaigns: [], landingPages: [], referrers: [], countries: [], recent: [],
 }
 
 /** Shorten a referrer/URL to host + truncated path for compact display. */
@@ -215,8 +216,8 @@ function PagedBarRows({
 
 function FunnelCard({ funnel }: { funnel: { source: string; clicks: number; conversions: number; rate: number }[] }) {
   const [expanded, setExpanded] = useState(false)
-  const title = 'Visits → signups by source'
-  const subtitle = 'Visits recorded from each source (grey) and the waitlist signups credited to it (orange).'
+  const title = 'Landing to waitlist signup'
+  const subtitle = 'Tracked sessions with a pageview and a full 30-minute window. Signups are linked to the same session. History is limited to retained data.'
   if (funnel.length === 0)
     return (
       <Card title={title} subtitle={subtitle}>
@@ -225,7 +226,6 @@ function FunnelCard({ funnel }: { funnel: { source: string; clicks: number; conv
     )
   const maxValue = Math.max(...funnel.map((f) => Math.max(f.clicks, f.conversions)), 1)
   const visible = expanded ? funnel : funnel.slice(0, LIST_PAGE_SIZE)
-  const unreliable = funnel.some((f) => f.conversions > f.clicks)
   return (
     <Card title={title} subtitle={subtitle}>
       <div className="@container">
@@ -282,12 +282,7 @@ function FunnelCard({ funnel }: { funnel: { source: string; clicks: number; conv
       {funnel.length > LIST_PAGE_SIZE && (
         <ShowMoreToggle expanded={expanded} total={funnel.length} onToggle={() => setExpanded((v) => !v)} />
       )}
-      {unreliable ? (
-        <p className="mt-4 border-t border-[var(--color-border)] pt-3 text-[11px] leading-relaxed text-[var(--color-text-muted)]">
-          A dash means more signups than recorded visits. From 19 Sept to 11 Nov 2026 a tracking bug saved most visits without their source, so they
-          landed under &ldquo;direct&rdquo;, and some signups come from forms rather than site visits. Rates for that period are not reliable.
-        </p>
-      ) : null}
+
     </Card>
   )
 }
@@ -334,7 +329,21 @@ export default function TrackerPanel() {
   const [days, setDays] = useState(30)
   const [data, setData] = useState<TrackerData>(EMPTY)
   const [isLoading, setIsLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [campaignSource, setCampaignSource] = useState('')
+  const loadVersion = useRef(0)
   // All-time signups by source (real conversions, predates the click tracker).
+  const [mailActivation, setMailActivation] = useState<{ joined: number; activated: number } | null>(null)
+  const [mailActivationLoaded, setMailActivationLoaded] = useState(false)
+  useEffect(() => {
+    let active = true
+    getMailActivationAction().then((result) => {
+      if (active) setMailActivation(result)
+    }).catch(() => {}).finally(() => {
+      if (active) setMailActivationLoaded(true)
+    })
+    return () => { active = false }
+  }, [])
   const [signupSources, setSignupSources] = useState<{ source: string; count: number }[]>([])
   const [signupTotal, setSignupTotal] = useState(0)
   // Recent-clicks feed pagination (data is already capped to 25 rows server-side).
@@ -343,15 +352,19 @@ export default function TrackerPanel() {
   const [hoverBar, setHoverBar] = useState<{ day: string; clicks: number; x: number } | null>(null)
 
   const load = useCallback(async (d: number) => {
+    const version = ++loadVersion.current
     setIsLoading(true)
+    setLoadFailed(false)
     setRecentPage(0) // reset feed paging whenever the range changes
     try {
       const res = await getTrackerData(d)
-      setData(res.success ? res.data : EMPTY)
+      if (version !== loadVersion.current) return
+      setLoadFailed(!res.success)
+      if (res.success) setData(res.data)
     } catch {
-      setData(EMPTY)
+      if (version === loadVersion.current) setLoadFailed(true)
     } finally {
-      setIsLoading(false)
+      if (version === loadVersion.current) setIsLoading(false)
     }
   }, [])
 
@@ -364,7 +377,40 @@ export default function TrackerPanel() {
       .catch(() => {})
   }, [])
 
-  const { stats, series, funnel, landingPages, referrers, countries, recent } = data
+  const { stats, series, funnel, sources, campaigns, landingPages, referrers, countries, recent } = data
+  const visibleCampaigns = campaignSource ? campaigns.filter((row) => row.source === campaignSource) : campaigns
+
+  const exportCsv = () => {
+    const rows: (string | number)[][] = [
+      ['Report', 'Tracker'],
+      ['Range', days === -1 ? 'All time' : `Last ${days} calendar days`],
+      ['Timezone', 'UTC'],
+      ['Campaign source filter', campaignSource || 'All sources'],
+      [],
+      ['Day', 'Landings'],
+      ...series.map((row) => [row.day, row.clicks]),
+      [],
+      ['Source', 'Landings'],
+      ...sources.map((row) => [row.source, row.landings]),
+      [],
+      ['Source', 'Campaign', 'Landings (retained data)'],
+      ...visibleCampaigns.map((row) => [row.source, row.campaign, row.landings]),
+      [],
+      ['Source', 'Eligible sessions', 'Linked signups', 'Rate (%)'],
+      ...funnel.map((row) => [row.source, row.clicks, row.conversions, row.rate]),
+    ]
+    const csv = rows.map((row) => row.map((value) => {
+      const cell = String(value)
+      const safe = typeof value === 'string' && /^[=+@\-\t\r]/.test(cell) ? "'" + cell : cell
+      return '"' + safe.replace(/"/g, '""') + '"'
+    }).join(',')).join('\r\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'forke-tracker.csv'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
 
   const chartSeries = useMemo(() => {
     if (days === -1) return series
@@ -379,11 +425,8 @@ export default function TrackerPanel() {
 
     for (let i = numDays - 1; i >= 0; i--) {
       const d = new Date(today)
-      d.setDate(today.getDate() - i)
-      const y = d.getFullYear()
-      const m = String(d.getMonth() + 1).padStart(2, '0')
-      const dayStr = String(d.getDate()).padStart(2, '0')
-      const key = `${y}-${m}-${dayStr}`
+      d.setUTCDate(today.getUTCDate() - i)
+      const key = d.toISOString().slice(0, 10)
       result.push({
         day: key,
         clicks: map.get(key) || 0,
@@ -429,7 +472,7 @@ export default function TrackerPanel() {
           </div>
           <p className="text-xs text-[var(--color-text-muted)] mt-1">
             {activeTab === 'traffic'
-              ? 'Human link clicks, sources & waitlist conversions (verified bots excluded).'
+              ? 'Landings, page views, traffic sources and waitlist signups. Dates are in UTC.'
               : 'Automated search bots, LLM crawlers, and vulnerability scanner telemetry.'}
           </p>
         </div>
@@ -475,15 +518,20 @@ export default function TrackerPanel() {
           <Skeleton className="h-48 rounded-xl" />
           <Skeleton className="h-64 rounded-xl" />
         </div>
+      ) : loadFailed ? (
+        <p role="alert" className="rounded-xl border border-[var(--color-border)] px-4 py-3 text-sm">
+          Tracker data could not load. Refresh to try again.
+        </p>
       ) : (
         <>
           {/* Headline stats */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 shrink-0">
             {[
-              { icon: MousePointerClick, label: 'Clicks', value: stats.clicks.toLocaleString() },
-              { icon: Users, label: 'Unique visitors', value: stats.visitors.toLocaleString() },
-              { icon: Target, label: days === -1 ? 'Subscribers (all-time)' : `Subscribers (${days}d)`, value: (days === -1 ? signupTotal : stats.conversions).toLocaleString() },
-              { icon: Target, label: 'Conversion rate', value: `${stats.rate}%` },
+              { icon: MousePointerClick, label: 'Landings', value: stats.clicks.toLocaleString() },
+              { icon: Users, label: 'Sessions (retained)', value: stats.sessions.toLocaleString() },
+              { icon: MousePointerClick, label: 'Page views (retained)', value: stats.pageviews.toLocaleString() },
+              { icon: Target, label: 'Tracked CTA clicks', value: stats.ctaClicks.toLocaleString() },
+              { icon: Target, label: 'New subscribers', value: stats.subscribers.toLocaleString() },
             ].map((s) => (
               <div key={s.label} className="rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] px-4 py-3">
                 <div className="flex items-center gap-2 text-[var(--color-text-muted)]">
@@ -497,8 +545,8 @@ export default function TrackerPanel() {
 
           {/* Clicks over time */}
           <Card
-            title="Clicks over time"
-            subtitle={days === -1 ? 'Daily tracked clicks · all time' : `Daily tracked clicks · last ${days} days`}
+            title="Landings over time"
+            subtitle={days === -1 ? 'Daily tracked landings · all time' : `Daily tracked landings · last ${days} days`}
           >
             {chartSeries.length > 0 ? (
               <div className="relative w-full max-w-full overflow-hidden">
@@ -507,7 +555,7 @@ export default function TrackerPanel() {
                   {hoverBar ? (
                     <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md border border-accent/30 bg-accent/10 text-xs font-mono shadow-sm animate-in fade-in duration-150">
                       <span className="text-accent font-semibold">{hoverBar.clicks}</span>
-                      <span className="text-white/60">click{hoverBar.clicks === 1 ? '' : 's'}</span>
+                      <span className="text-white/60">landing{hoverBar.clicks === 1 ? '' : 's'}</span>
                       <span className="text-white/30">•</span>
                       <span className="text-white/90">{hoverBar.day}</span>
                     </div>
@@ -549,13 +597,41 @@ export default function TrackerPanel() {
               </div>
             ) : (
               <p className="text-xs text-[var(--color-text-muted)] py-8 text-center">
-                No clicks tracked yet. Share a link like <span className="font-mono text-white/70">forke.space/?source=twitter</span> to start collecting.
+                No landings tracked yet. Share a link like <span className="font-mono text-white/70">forke.space/?source=twitter</span> to start collecting.
               </p>
             )}
           </Card>
 
+          <Card title="Acquisition sources" subtitle="Tracked landings by source">
+            <BarList emptyHint="No sources recorded for this period." rows={sources.map((row) => ({ label: row.source === 'direct' ? 'Direct / unknown' : row.source, count: row.landings }))} />
+          </Card>
+          <Card title="Campaigns" subtitle="Campaign-tagged landings within retained data">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <select aria-label="Filter campaigns by source" value={campaignSource}
+                onChange={(event) => setCampaignSource(event.target.value)}
+                className="h-8 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-xs">
+                <option value="">All sources</option>
+                {[...new Set(campaigns.map((row) => row.source))].map((source) =>
+                  <option key={source} value={source}>{source}</option>)}
+              </select>
+              <button type="button" onClick={exportCsv}
+                className="h-8 rounded-md border border-[var(--color-border)] px-3 text-xs hover:bg-white/5">
+                Export CSV
+              </button>
+            </div>
+            <BarList emptyHint="No tagged campaigns for this selection." rows={visibleCampaigns.map((row) => ({ label: `${row.campaign} · ${row.source}`, count: row.landings }))} />
+          </Card>
           {/* Per-source funnel */}
           <FunnelCard funnel={funnel} />
+          <Card title="Forke Mail activation" subtitle="Early-access workspaces that joined in the last 30 days and had seven full days to send">
+            {!mailActivationLoaded ? <Skeleton className="h-9 w-36 rounded-md" /> : mailActivation ? (
+              <p className="text-sm text-white/75">
+                <span className="font-mono text-white">{mailActivation.activated.toLocaleString()} of {mailActivation.joined.toLocaleString()}</span>
+                {' '}workspaces sent a production email within seven days.
+              </p>
+            ) : <p className="text-xs text-[var(--color-text-muted)]">Mail activation data is unavailable.</p>}
+          </Card>
+
 
           {/* All-time signups by source */}
           {signupSources.length > 0 && (
@@ -590,7 +666,7 @@ export default function TrackerPanel() {
 
           {/* Recent feed */}
           <div className="grid grid-cols-1 gap-4">
-            <Card title="Recent clicks" subtitle="Live feed: confirms tracking is firing">
+            <Card title="Recent landings" subtitle="Live feed: confirms tracking is firing">
               {recent.length > 0 ? (
                 (() => {
                   const totalPages = Math.ceil(recent.length / RECENT_PAGE_SIZE)
@@ -649,7 +725,7 @@ export default function TrackerPanel() {
                   )
                 })()
               ) : (
-                <p className="text-xs text-[var(--color-text-muted)] py-4 text-center">No clicks recorded yet.</p>
+                <p className="text-xs text-[var(--color-text-muted)] py-4 text-center">No landings recorded yet.</p>
               )}
             </Card>
           </div>
