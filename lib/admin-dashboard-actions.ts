@@ -711,9 +711,11 @@ export async function getSidebarCounts() {
 
 // Type returned by getTrackerData, one consolidated payload for the dedicated Tracker page.
 export type TrackerData = {
-  stats: { clicks: number; visitors: number; conversions: number; rate: number }
+  stats: { clicks: number; sessions: number; pageviews: number; ctaClicks: number; subscribers: number }
   series: { day: string; clicks: number }[]
   funnel: { source: string; clicks: number; conversions: number; rate: number }[]
+  sources: { source: string; landings: number }[]
+  campaigns: { source: string; campaign: string; landings: number }[]
   landingPages: { path: string; clicks: number }[]
   referrers: { referrer: string; clicks: number }[]
   countries: { country: string; clicks: number; conversions: number }[]
@@ -721,8 +723,8 @@ export type TrackerData = {
 }
 
 const EMPTY_TRACKER: TrackerData = {
-  stats: { clicks: 0, visitors: 0, conversions: 0, rate: 0 },
-  series: [], funnel: [], landingPages: [], referrers: [], countries: [], recent: [],
+  stats: { clicks: 0, sessions: 0, pageviews: 0, ctaClicks: 0, subscribers: 0 },
+  series: [], funnel: [], sources: [], campaigns: [], landingPages: [], referrers: [], countries: [], recent: [],
 }
 
 /**
@@ -733,26 +735,30 @@ const EMPTY_TRACKER: TrackerData = {
 export async function getTrackerData(days = 30): Promise<{ success: boolean; data: TrackerData }> {
   await ensureAdmin()
   try {
+    days = Number.isInteger(days) && days >= 1 && days <= 365 ? days : days === -1 ? -1 : 30
     const isAllTime = days === -1
     const windowSql = isAllTime
       ? sql`1=1`
-      : sql`created_at >= now() - (${days} || ' days')::interval`
+      : sql`created_at >= CURRENT_DATE - (${days}::int - 1)`
 
     const rollupWindowSql = isAllTime
       ? sql`1=1`
-      : sql`date >= (now() - (${days} || ' days')::interval)::date`
-    const rawCutoffSql = sql`(current_date - 2)`
+      : sql`date >= CURRENT_DATE - (${days}::int - 1)`
+    const rawCutoffSql = sql`(CURRENT_DATE - 89)`
     const rolledHumanSql = sql`public.analytics_daily_rollups WHERE is_bot = false AND page_group <> 'scanner_probe' AND date < ${rawCutoffSql} AND ${rollupWindowSql}`
 
     const marketingFilterSql = sql`COALESCE(landing_path, '/') NOT LIKE '/admin%' AND COALESCE(landing_path, '/') NOT LIKE '/actuator%' AND COALESCE(landing_path, '/') NOT LIKE '/wp-%' AND COALESCE(landing_path, '/') NOT IN ('/crusader-404-probe', '/env', '/a', '/earnings', '/escrow', '/submissions', '/notifications', '/tasks', '/settings')`
 
     const rawHumanSql = sql`public.page_visits WHERE is_bot = false AND ${marketingFilterSql} AND ${windowSql} AND created_at::date >= ${rawCutoffSql}`
 
-    const [statsRows, seriesRows, funnelRows, landingRows, referrerRows, countryRows, recentRows] = await Promise.all([
+    const [statsRows, seriesRows, funnelRows, landingRows, referrerRows, countryRows, recentRows, campaignRows, sourceRows] = await Promise.all([
       db.execute(sql`
         SELECT
           ((SELECT count(*) FROM ${rawHumanSql}) + (SELECT COALESCE(sum(visit_count), 0) FROM ${rolledHumanSql}))::int AS clicks,
-          ((SELECT count(DISTINCT COALESCE(session_id, id::text)) FROM ${rawHumanSql}) + (SELECT COALESCE(sum(CASE WHEN unique_sessions = 0 THEN visit_count ELSE unique_sessions END), 0) FROM ${rolledHumanSql}))::int AS visitors
+          (SELECT count(DISTINCT session_id) FROM ${rawHumanSql})::int AS sessions,
+          (SELECT count(*) FROM public.subscribers WHERE ${windowSql})::int AS subscribers,
+          (SELECT count(*) FROM public.tracker_events WHERE event_name = 'page_view' AND ${windowSql})::int AS pageviews,
+          (SELECT count(*) FROM public.tracker_events WHERE event_name = 'cta_click' AND ${windowSql})::int AS cta_clicks
       `),
       db.execute(sql`
         SELECT day, sum(clicks)::int AS clicks FROM (
@@ -763,48 +769,29 @@ export async function getTrackerData(days = 30): Promise<{ success: boolean; dat
         GROUP BY 1 ORDER BY 1 ASC
       `),
       db.execute(sql`
-        WITH clicks_by_source AS (
-          SELECT 
-            CASE 
-              WHEN source = 'direct' AND referrer ~* 'google|bing|yahoo|duckduckgo|brave|ecosia|baidu|startpage|kagi' THEN 'organic'
-              WHEN source = 'direct' AND user_agent_snippet ~* '(whatsapp|wa\.me)' THEN 'whatsapp'
-              WHEN source = 'direct' AND user_agent_snippet ~* 'instagram' THEN 'instagram'
-              WHEN source = 'direct' AND user_agent_snippet ~* 'linkedin' THEN 'linkedin'
-              WHEN source = 'direct' AND user_agent_snippet ~* '(fban|fbav|fb_iab|fbios|fb4a)' THEN 'facebook'
-              WHEN source = 'direct' AND user_agent_snippet ~* 'telegram' THEN 'telegram'
-              WHEN source = 'direct' AND user_agent_snippet ~* '(twitter|tweetie)' THEN 'twitter'
-              WHEN source = 'direct' AND user_agent_snippet ~* 'discord' THEN 'discord'
-              WHEN source = 'direct' AND user_agent_snippet ~* 'slack' THEN 'slack'
-              WHEN source = 'direct' AND user_agent_snippet ~* 'threads' THEN 'threads'
-              WHEN source = 'direct' AND user_agent_snippet ~* '(tiktok|bytedance)' THEN 'tiktok'
-              ELSE COALESCE(NULLIF(source, ''), 'direct')
-            END AS source,
-            count(*)::int AS clicks
+        WITH entry AS (
+          SELECT DISTINCT ON (session_id) session_id, source, created_at
           FROM ${rawHumanSql}
-          GROUP BY 1
-          UNION ALL
-          SELECT COALESCE(NULLIF(source, ''), 'direct') AS source, sum(visit_count)::int AS clicks
-          FROM ${rolledHumanSql}
-          GROUP BY 1
-        ),
-        clicks_total AS (
-          SELECT source, sum(clicks)::int AS clicks FROM clicks_by_source GROUP BY 1
-        ),
-        conv_by_source AS (
-          SELECT 
-            COALESCE(NULLIF(source, ''), 'direct') AS source,
-            count(*)::int AS conversions
-          FROM public.subscribers
-          WHERE ${isAllTime ? sql`1=1` : sql`created_at >= now() - (${days} || ' days')::interval`}
-          GROUP BY 1
+          AND session_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM public.tracker_events AS view_event
+            WHERE view_event.event_name = 'page_view'
+              AND view_event.session_id = page_visits.session_id
+              AND view_event.created_at >= page_visits.created_at - interval '5 seconds'
+              AND view_event.created_at <= page_visits.created_at + interval '30 minutes'
+          )
+          AND created_at <= now() - interval '30 minutes'
+          ORDER BY session_id, created_at, id
         )
-        SELECT 
-          COALESCE(c.source, v.source) AS source,
-          COALESCE(c.clicks, 0)::int AS clicks,
-          COALESCE(v.conversions, 0)::int AS conversions
-        FROM clicks_total c
-        FULL OUTER JOIN conv_by_source v ON v.source = c.source
-        ORDER BY clicks DESC, conversions DESC
+        SELECT source, count(*)::int AS clicks,
+          count(*) FILTER (WHERE EXISTS (
+            SELECT 1 FROM public.subscribers AS subscriber
+            WHERE subscriber.attribution->>'waitlist' = 'true'
+              AND subscriber.attribution->>'sessionId' = entry.session_id
+              AND subscriber.created_at >= entry.created_at
+              AND subscriber.created_at <= entry.created_at + interval '30 minutes'
+          ))::int AS conversions
+        FROM entry GROUP BY source ORDER BY clicks DESC
       `),
       db.execute(sql`
         SELECT COALESCE(NULLIF(landing_path, ''), '/') AS path, count(*)::int AS clicks
@@ -835,7 +822,7 @@ export async function getTrackerData(days = 30): Promise<{ success: boolean; dat
       db.execute(sql`
         WITH clicks_by_country AS (
           SELECT country, sum(clicks)::int AS clicks FROM (
-            SELECT COALESCE(NULLIF(UPPER(country), ''), 'unknown') AS country, count(*) AS clicks FROM ${rawHumanSql} GROUP BY 1
+            SELECT COALESCE(NULLIF(NULLIF(UPPER(country), ''), 'XX'), 'unknown') AS country, count(*) AS clicks FROM ${rawHumanSql} GROUP BY 1
             UNION ALL
             SELECT COALESCE(NULLIF(NULLIF(UPPER(country), ''), 'XX'), 'unknown') AS country, sum(visit_count) AS clicks FROM ${rolledHumanSql} GROUP BY 1
           ) c GROUP BY 1
@@ -843,7 +830,7 @@ export async function getTrackerData(days = 30): Promise<{ success: boolean; dat
         conversions_by_country AS (
           SELECT COALESCE(NULLIF(UPPER(attribution->>'country'), ''), 'unknown') AS country, count(*)::int AS conversions
           FROM public.subscribers
-          WHERE ${isAllTime ? sql`1=1` : sql`created_at >= now() - (${days} || ' days')::interval`}
+          WHERE ${isAllTime ? sql`1=1` : sql`created_at >= CURRENT_DATE - (${days}::int - 1)`}
           GROUP BY 1
         ),
         conv_totals AS (
@@ -869,6 +856,18 @@ export async function getTrackerData(days = 30): Promise<{ success: boolean; dat
         FROM public.page_visits WHERE is_bot = false AND ${marketingFilterSql} AND ${windowSql}
         ORDER BY created_at DESC LIMIT 25
       `),
+      db.execute(sql`
+        SELECT source, campaign, count(*)::int AS landings
+        FROM ${rawHumanSql} AND campaign IS NOT NULL AND campaign <> ''
+        GROUP BY source, campaign ORDER BY landings DESC, source, campaign
+      `),
+      db.execute(sql`
+        SELECT source, sum(landings)::int AS landings FROM (
+          SELECT source, count(*) AS landings FROM ${rawHumanSql} GROUP BY 1
+          UNION ALL
+          SELECT source, sum(visit_count) FROM ${rolledHumanSql} GROUP BY 1
+        ) AS counts GROUP BY 1 ORDER BY landings DESC, source
+      `),
     ])
 
     const s = (statsRows as any[])[0] || {}
@@ -876,18 +875,18 @@ export async function getTrackerData(days = 30): Promise<{ success: boolean; dat
       const clicks = Number(r.clicks), conversions = Number(r.conversions)
       return { source: r.source as string, clicks, conversions, rate: clicks > 0 ? Math.round((conversions / clicks) * 1000) / 10 : 0 }
     })
-    const totalConversions = funnel.reduce((a, r) => a + r.conversions, 0)
-    const totalClicks = Number(s.clicks || 0)
-    const totalVisitors = Number(s.visitors || 0)
-    const baseCount = totalClicks
-
     const data: TrackerData = {
       stats: {
-        clicks: totalClicks,
-        visitors: totalVisitors,
-        conversions: totalConversions,
-        rate: baseCount > 0 ? Math.round((totalConversions / baseCount) * 1000) / 10 : 0,
+        clicks: Number(s.clicks || 0),
+        sessions: Number(s.sessions || 0),
+        subscribers: Number(s.subscribers || 0),
+        pageviews: Number(s.pageviews || 0),
+        ctaClicks: Number(s.cta_clicks || 0),
       },
+      sources: (sourceRows as any[]).map((r) => ({ source: r.source as string, landings: Number(r.landings) })),
+      campaigns: (campaignRows as any[]).map((r) => ({
+        source: r.source as string, campaign: r.campaign as string, landings: Number(r.landings),
+      })),
       series: (seriesRows as any[]).map((r) => ({ day: r.day as string, clicks: Number(r.clicks) })),
       funnel,
       landingPages: (landingRows as any[]).map((r) => ({ path: r.path as string, clicks: Number(r.clicks) })),

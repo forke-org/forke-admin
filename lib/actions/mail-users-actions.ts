@@ -45,6 +45,19 @@ async function platform(path: string, method = 'GET', body?: unknown) {
   return data
 }
 
+export async function getMailActivationAction(): Promise<{ joined: number; activated: number } | null> {
+  if (!(await isAdminAuthenticated())) return null
+  try {
+    const data = await platform('/api/platform/activation')
+    if (Number.isInteger(data?.joined) && Number.isInteger(data?.activated)) {
+      return { joined: data.joined, activated: data.activated }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 export async function getMailAccessRequestsAction(): Promise<{ success: boolean; data?: MailAccessRequest[]; error?: string }> {
   if (!(await isAdminAuthenticated())) return { success: false, error: 'Unauthorized' }
   try {
