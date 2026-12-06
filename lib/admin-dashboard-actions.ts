@@ -711,7 +711,7 @@ export async function getSidebarCounts() {
 
 // Type returned by getTrackerData, one consolidated payload for the dedicated Tracker page.
 export type TrackerData = {
-  stats: { clicks: number; sessions: number; pageviews: number; ctaClicks: number; subscribers: number }
+  stats: { clicks: number; sessions: number; pageviews: number; ctaClicks: number; subscribers: number; filtered: number; noConsent: number; verifiedSince: string | null }
   series: { day: string; clicks: number }[]
   funnel: { source: string; clicks: number; conversions: number; rate: number }[]
   sources: { source: string; landings: number }[]
@@ -723,7 +723,7 @@ export type TrackerData = {
 }
 
 const EMPTY_TRACKER: TrackerData = {
-  stats: { clicks: 0, sessions: 0, pageviews: 0, ctaClicks: 0, subscribers: 0 },
+  stats: { clicks: 0, sessions: 0, pageviews: 0, ctaClicks: 0, subscribers: 0, filtered: 0, noConsent: 0, verifiedSince: null },
   series: [], funnel: [], sources: [], campaigns: [], landingPages: [], referrers: [], countries: [], recent: [],
 }
 
@@ -741,30 +741,32 @@ export async function getTrackerData(days = 30): Promise<{ success: boolean; dat
       ? sql`1=1`
       : sql`created_at >= CURRENT_DATE - (${days}::int - 1)`
 
-    const rollupWindowSql = isAllTime
-      ? sql`1=1`
-      : sql`date >= CURRENT_DATE - (${days}::int - 1)`
     const rawCutoffSql = sql`(CURRENT_DATE - 89)`
-    const rolledHumanSql = sql`public.analytics_daily_rollups WHERE is_bot = false AND page_group <> 'scanner_probe' AND date < ${rawCutoffSql} AND ${rollupWindowSql}`
+    // Daily rollups (older than 90 days) predate page-view tracking, so none of them can be verified and they're left out.
 
     const marketingFilterSql = sql`COALESCE(landing_path, '/') NOT LIKE '/admin%' AND COALESCE(landing_path, '/') NOT LIKE '/actuator%' AND COALESCE(landing_path, '/') NOT LIKE '/wp-%' AND COALESCE(landing_path, '/') NOT IN ('/crusader-404-probe', '/env', '/a', '/earnings', '/escrow', '/submissions', '/notifications', '/tasks', '/settings')`
 
-    const rawHumanSql = sql`public.page_visits WHERE is_bot = false AND ${marketingFilterSql} AND ${windowSql} AND created_at::date >= ${rawCutoffSql}`
+    // A visit counts only when the page's script ran in a real browser and sent a page_view for the same
+    // session. Scrapers that copy a browser's user agent never run it, so they drop out here; so does
+    // traffic from before 5 Dec 2026, when page views weren't recorded and bots couldn't be told apart.
+    const rawHumanSql = sql`public.page_visits WHERE is_bot = false AND ${marketingFilterSql} AND ${windowSql} AND created_at::date >= ${rawCutoffSql} AND session_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.tracker_events AS verified WHERE verified.event_name = 'page_view' AND verified.session_id = page_visits.session_id)`
+
 
     const [statsRows, seriesRows, funnelRows, landingRows, referrerRows, countryRows, recentRows, campaignRows, sourceRows] = await Promise.all([
       db.execute(sql`
         SELECT
-          ((SELECT count(*) FROM ${rawHumanSql}) + (SELECT COALESCE(sum(visit_count), 0) FROM ${rolledHumanSql}))::int AS clicks,
+          (SELECT count(*) FROM ${rawHumanSql})::int AS clicks,
           (SELECT count(DISTINCT session_id) FROM ${rawHumanSql})::int AS sessions,
           (SELECT count(*) FROM public.subscribers WHERE ${windowSql})::int AS subscribers,
+          (SELECT count(*) FROM public.subscribers WHERE ${windowSql} AND (source = 'no_consent' OR COALESCE(attribution->>'country', '') = ''))::int AS no_consent,
+          ((SELECT count(*) FROM public.page_visits WHERE ${marketingFilterSql} AND ${windowSql}) - (SELECT count(*) FROM ${rawHumanSql}))::int AS filtered,
+          (SELECT to_char(min(created_at), 'YYYY-MM-DD') FROM public.tracker_events WHERE event_name = 'page_view') AS verified_since,
           (SELECT count(*) FROM public.tracker_events WHERE event_name = 'page_view' AND ${windowSql})::int AS pageviews,
           (SELECT count(*) FROM public.tracker_events WHERE event_name = 'cta_click' AND ${windowSql})::int AS cta_clicks
       `),
       db.execute(sql`
         SELECT day, sum(clicks)::int AS clicks FROM (
           SELECT to_char(created_at::date, 'YYYY-MM-DD') AS day, count(*) AS clicks FROM ${rawHumanSql} GROUP BY 1
-          UNION ALL
-          SELECT to_char(date, 'YYYY-MM-DD') AS day, sum(visit_count) AS clicks FROM ${rolledHumanSql} GROUP BY 1
         ) d
         GROUP BY 1 ORDER BY 1 ASC
       `),
@@ -795,7 +797,7 @@ export async function getTrackerData(days = 30): Promise<{ success: boolean; dat
       `),
       db.execute(sql`
         SELECT COALESCE(NULLIF(landing_path, ''), '/') AS path, count(*)::int AS clicks
-        FROM public.page_visits WHERE is_bot = false AND ${marketingFilterSql} AND ${windowSql}
+        FROM ${rawHumanSql}
         GROUP BY 1 ORDER BY clicks DESC LIMIT 10
       `),
       db.execute(sql`
@@ -815,20 +817,18 @@ export async function getTrackerData(days = 30): Promise<{ success: boolean; dat
             ELSE regexp_replace(regexp_replace(referrer, '^https?://(www\.)?', ''), '/.*$', '')
           END AS referrer,
           count(*)::int AS clicks
-        FROM public.page_visits
-        WHERE is_bot = false AND ${marketingFilterSql} AND ${windowSql} AND referrer IS NOT NULL AND referrer <> ''
+        FROM ${rawHumanSql} AND referrer IS NOT NULL AND referrer <> ''
         GROUP BY 1 ORDER BY clicks DESC LIMIT 10
       `),
       db.execute(sql`
         WITH clicks_by_country AS (
           SELECT country, sum(clicks)::int AS clicks FROM (
             SELECT COALESCE(NULLIF(NULLIF(UPPER(country), ''), 'XX'), 'unknown') AS country, count(*) AS clicks FROM ${rawHumanSql} GROUP BY 1
-            UNION ALL
-            SELECT COALESCE(NULLIF(NULLIF(UPPER(country), ''), 'XX'), 'unknown') AS country, sum(visit_count) AS clicks FROM ${rolledHumanSql} GROUP BY 1
           ) c GROUP BY 1
         ),
         conversions_by_country AS (
-          SELECT COALESCE(NULLIF(UPPER(attribution->>'country'), ''), 'unknown') AS country, count(*)::int AS conversions
+          -- without analytics consent a signup keeps no country
+          SELECT COALESCE(NULLIF(UPPER(attribution->>'country'), ''), 'not shared') AS country, count(*)::int AS conversions
           FROM public.subscribers
           WHERE ${isAllTime ? sql`1=1` : sql`created_at >= CURRENT_DATE - (${days}::int - 1)`}
           GROUP BY 1
@@ -853,7 +853,7 @@ export async function getTrackerData(days = 30): Promise<{ success: boolean; dat
           user_agent_snippet,
           to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at_iso,
           EXTRACT(EPOCH FROM created_at) * 1000 AS created_at_epoch
-        FROM public.page_visits WHERE is_bot = false AND ${marketingFilterSql} AND ${windowSql}
+        FROM ${rawHumanSql}
         ORDER BY created_at DESC LIMIT 25
       `),
       db.execute(sql`
@@ -864,8 +864,6 @@ export async function getTrackerData(days = 30): Promise<{ success: boolean; dat
       db.execute(sql`
         SELECT source, sum(landings)::int AS landings FROM (
           SELECT source, count(*) AS landings FROM ${rawHumanSql} GROUP BY 1
-          UNION ALL
-          SELECT source, sum(visit_count) FROM ${rolledHumanSql} GROUP BY 1
         ) AS counts GROUP BY 1 ORDER BY landings DESC, source
       `),
     ])
@@ -882,6 +880,9 @@ export async function getTrackerData(days = 30): Promise<{ success: boolean; dat
         subscribers: Number(s.subscribers || 0),
         pageviews: Number(s.pageviews || 0),
         ctaClicks: Number(s.cta_clicks || 0),
+        filtered: Math.max(0, Number(s.filtered || 0)),
+        noConsent: Number(s.no_consent || 0),
+        verifiedSince: (s.verified_since as string) || null,
       },
       sources: (sourceRows as any[]).map((r) => ({ source: r.source as string, landings: Number(r.landings) })),
       campaigns: (campaignRows as any[]).map((r) => ({
