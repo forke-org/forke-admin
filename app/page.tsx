@@ -111,6 +111,7 @@ import EmailSneakPeekModal from '@/components/shared/EmailSneakPeekModal'
 import DatabaseConsole from '@/components/admin/DatabaseConsole'
 import BlogPanel from '@/components/admin/BlogPanel'
 import VmOverviewPanel from '@/components/admin/VmOverviewPanel'
+import DocsAssistantPanel from '@/components/admin/DocsAssistantPanel'
 import StatusPanel from '@/components/admin/StatusPanel'
 import MailUsersPanel from '@/components/admin/MailUsersPanel'
 import ActivityFeedPanel from '@/components/admin/ActivityFeedPanel'
@@ -176,7 +177,7 @@ export default function AdminDashboard() {
   
   // Navigation states
   const [activeTab, setActiveTab] = useState<
-    'dashboard' | 'owner-approval' | 'developer-ban' | 'enquiries' | 'admins' | 'subscribers' | 'tracker' | 'blogs' | 'changelog' | 'activity' | 'database' | 'buckets' | 'vm-overview' | 'sql-editor' | 'backups' | 'status' | 'mail-users' | null
+    'dashboard' | 'owner-approval' | 'developer-ban' | 'enquiries' | 'admins' | 'subscribers' | 'tracker' | 'blogs' | 'changelog' | 'activity' | 'database' | 'buckets' | 'vm-overview' | 'sql-editor' | 'backups' | 'status' | 'mail-users' | 'ai-assistant' | null
   >(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [activityLive, setActivityLive] = useState(true)
@@ -211,7 +212,7 @@ export default function AdminDashboard() {
       }
       const validTabs = [
         'dashboard', 'owner-approval', 'developer-ban', 'enquiries',
-        'admins', 'subscribers', 'tracker', 'blogs', 'changelog', 'activity', 'database', 'vm-overview', 'sql-editor', 'buckets', 'backups', 'status', 'mail-users'
+        'admins', 'subscribers', 'tracker', 'blogs', 'changelog', 'activity', 'database', 'vm-overview', 'sql-editor', 'buckets', 'backups', 'status', 'mail-users', 'ai-assistant'
       ]
       if (tab === 'db-overview' || tab === 'db-monitoring') {
         setActiveTab('vm-overview')
@@ -2515,6 +2516,13 @@ export default function AdminDashboard() {
           {activeTab === 'vm-overview' && (
             <div className="flex-grow min-h-0 h-full flex flex-col">
               <VmOverviewPanel />
+            </div>
+          )}
+
+          {/* ==================== DOCS AI ASSISTANT ==================== */}
+          {activeTab === 'ai-assistant' && (
+            <div className="flex-grow min-h-0 h-full flex flex-col">
+              <DocsAssistantPanel />
             </div>
           )}
 
