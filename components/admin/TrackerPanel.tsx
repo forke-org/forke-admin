@@ -11,7 +11,7 @@
  */
 
 import React, { useCallback, useEffect, useState, useMemo, useRef } from 'react'
-import { MousePointerClick, Users, Target, FileText, ExternalLink, RefreshCw, ChevronLeft, ChevronRight, Radar, LineChart } from 'lucide-react'
+import { MousePointerClick, Users, Target, FileText, ExternalLink, RefreshCw, ChevronLeft, ChevronRight, Radar, LineChart, ShieldOff } from 'lucide-react'
 import { getTrackerData, getSignupSourceBreakdown, type TrackerData } from '@/lib/admin-dashboard-actions'
 import { getMailActivationAction } from '@/lib/actions/mail-users-actions'
 import { Skeleton } from '@/components/ui/Skeleton'
@@ -28,7 +28,7 @@ const RANGES: { label: string; days: number }[] = [
 ]
 
 const EMPTY: TrackerData = {
-  stats: { clicks: 0, sessions: 0, pageviews: 0, ctaClicks: 0, subscribers: 0 },
+  stats: { clicks: 0, sessions: 0, pageviews: 0, ctaClicks: 0, subscribers: 0, filtered: 0, noConsent: 0, verifiedSince: null },
   series: [], funnel: [], sources: [], campaigns: [], landingPages: [], referrers: [], countries: [], recent: [],
 }
 
@@ -527,11 +527,11 @@ export default function TrackerPanel() {
           {/* Headline stats */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 shrink-0">
             {[
-              { icon: MousePointerClick, label: 'Landings', value: stats.clicks.toLocaleString() },
-              { icon: Users, label: 'Sessions (retained)', value: stats.sessions.toLocaleString() },
-              { icon: MousePointerClick, label: 'Page views (retained)', value: stats.pageviews.toLocaleString() },
-              { icon: Target, label: 'Tracked CTA clicks', value: stats.ctaClicks.toLocaleString() },
-              { icon: Target, label: 'New subscribers', value: stats.subscribers.toLocaleString() },
+              { icon: Users, label: 'Visits', value: stats.clicks.toLocaleString(), hint: 'Browser-verified: the page ran in a real browser' },
+              { icon: MousePointerClick, label: 'Page views', value: stats.pageviews.toLocaleString(), hint: stats.clicks ? `${(stats.pageviews / stats.clicks).toFixed(1)} pages per visit` : undefined },
+              { icon: Target, label: 'CTA clicks', value: stats.ctaClicks.toLocaleString(), hint: 'Clicks on tracked buttons' },
+              { icon: Target, label: 'New subscribers', value: stats.subscribers.toLocaleString(), hint: stats.noConsent ? `${stats.noConsent} without cookie consent (no source or country)` : 'Waitlist signups' },
+              { icon: ShieldOff, label: 'Filtered out', value: stats.filtered.toLocaleString(), hint: 'Bots and hits that never ran in a browser' },
             ].map((s) => (
               <div key={s.label} className="rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] px-4 py-3">
                 <div className="flex items-center gap-2 text-[var(--color-text-muted)]">
@@ -539,14 +539,20 @@ export default function TrackerPanel() {
                   <span className="text-[11px] uppercase tracking-wide">{s.label}</span>
                 </div>
                 <p className="text-2xl font-mono text-white mt-1.5">{s.value}</p>
+                {s.hint && <p className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">{s.hint}</p>}
               </div>
             ))}
           </div>
+          {stats.verifiedSince && (
+            <p className="-mt-1 text-[11px] text-[var(--color-text-muted)]">
+              Visits are counted from {new Date(stats.verifiedSince + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, when browser page views started. Earlier traffic couldn&apos;t be told apart from bots, so it&apos;s left out.
+            </p>
+          )}
 
           {/* Clicks over time */}
           <Card
-            title="Landings over time"
-            subtitle={days === -1 ? 'Daily tracked landings · all time' : `Daily tracked landings · last ${days} days`}
+            title="Visits over time"
+            subtitle={days === -1 ? 'Daily browser-verified visits · all time' : `Daily browser-verified visits · last ${days} days`}
           >
             {chartSeries.length > 0 ? (
               <div className="relative w-full max-w-full overflow-hidden">
@@ -603,7 +609,7 @@ export default function TrackerPanel() {
           </Card>
 
           <Card title="Acquisition sources" subtitle="Tracked landings by source">
-            <BarList emptyHint="No sources recorded for this period." rows={sources.map((row) => ({ label: row.source === 'direct' ? 'Direct / unknown' : row.source, count: row.landings }))} />
+            <BarList emptyHint="No sources recorded for this period." rows={sources.map((row) => ({ label: row.source === 'direct' ? 'Direct (typed, bookmark or no referrer)' : row.source === 'no_consent' ? 'No consent' : row.source, count: row.landings }))} />
           </Card>
           <Card title="Campaigns" subtitle="Campaign-tagged landings within retained data">
             <div className="mb-3 flex flex-wrap items-center gap-2">
