@@ -95,7 +95,7 @@ function Bar({ bar }: { bar: ReturnType<typeof useScrollbar> }) {
         onPointerCancel={bar.onPointerUp}
         style={{ height: bar.thumb.size, transform: `translateY(${bar.thumb.offset}px)` }}
         className={`absolute top-0 right-[3px] w-1 cursor-grab touch-none rounded-full bg-accent/80 transition-[opacity,width] duration-200 group-hover/bar:w-1.5 hover:bg-accent active:cursor-grabbing ${
-          bar.active ? 'opacity-100' : 'opacity-0 group-hover/bar:opacity-100'
+          bar.active ? 'opacity-100' : 'opacity-40 group-hover/bar:opacity-100'
         }`}
       />
     </div>

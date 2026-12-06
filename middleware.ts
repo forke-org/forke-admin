@@ -54,7 +54,18 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(new URL('/', req.nextUrl.origin))
   }
 
-  return NextResponse.next()
+  const res = NextResponse.next()
+  // Marks this browser as the team's, on every forke.space site, so the website tracker leaves our own visits out.
+  if (isAuthenticated && req.cookies.get('forke_internal')?.value !== '1') {
+    res.cookies.set('forke_internal', '1', {
+      path: '/',
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      domain: process.env.NODE_ENV === 'production' ? '.forke.space' : undefined,
+    })
+  }
+  return res
 }
 
 export const config = {

@@ -213,7 +213,7 @@ export default function DocsAssistantPanel() {
 
             <Card title="Most cited pages" subtitle={`Pages the assistant used most in the last ${days} days.`}>
               {data.topPages.length ? (
-                <div className="divide-y divide-[var(--color-border)]">
+                <div className="max-h-[440px] divide-y divide-[var(--color-border)] overflow-y-auto">
                   {data.topPages.map((p) => (
                     <a key={p.url} href={p.url} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-white/[0.02]">
                       <span className="truncate font-mono text-[12px] text-white">{path(p.url)}</span>
@@ -230,7 +230,7 @@ export default function DocsAssistantPanel() {
           <div className="grid gap-5 lg:grid-cols-2">
             <Card title="Not answered" subtitle="Questions the docs couldn't answer. Each one is a page to write or improve.">
               {data.unanswered.length ? (
-                <div className="divide-y divide-[var(--color-border)]">
+                <div className="max-h-[440px] divide-y divide-[var(--color-border)] overflow-y-auto">
                   {data.unanswered.map((q, i) => (
                     <div key={i} className="px-4 py-2.5">
                       <p className="text-[13px] text-white">{q.question}</p>
@@ -247,7 +247,7 @@ export default function DocsAssistantPanel() {
 
             <Card title="Recent questions" subtitle="Latest 30. Question text is kept for 30 days; nothing identifies the reader.">
               {data.recent.length ? (
-                <div className="divide-y divide-[var(--color-border)]">
+                <div className="max-h-[440px] divide-y divide-[var(--color-border)] overflow-y-auto">
                   {data.recent.map((q, i) => (
                     <div key={i} className="flex items-start justify-between gap-3 px-4 py-2.5">
                       <div className="min-w-0">
