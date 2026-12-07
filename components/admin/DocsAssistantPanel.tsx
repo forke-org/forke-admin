@@ -142,7 +142,7 @@ export default function DocsAssistantPanel() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-border)] shrink-0">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-px overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-border)] shrink-0">
             <Tile
               label="Assistant"
               value={!s ? 'Starting' : s.refreshError && !s.ready ? 'Error' : s.ready ? 'Live' : 'Warming up'}
@@ -156,6 +156,12 @@ export default function DocsAssistantPanel() {
               sub={s?.planType ? `${s.planType === 'FREE' ? 'Free plan' : s.planType}${s.planExpiresAt ? ` · until ${new Date(s.planExpiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}` : s?.planError ? 'Could not read plan' : 'Checking…'}
             />
             <Tile label={`Questions · ${days}d`} value={int(t.questions)} sub={`${pct(t.answer, asked)} answered · ${int(t.followUps)} follow-ups`} />
+            <Tile
+              label={`Helpful · ${days}d`}
+              value={t.helpful + t.unhelpful ? pct(t.helpful, t.helpful + t.unhelpful) : '—'}
+              tone={t.helpful + t.unhelpful === 0 ? undefined : t.helpful >= t.unhelpful * 3 ? 'good' : 'warn'}
+              sub={`${int(t.helpful)} up · ${int(t.unhelpful)} down · ${int(t.cached)} from cache`}
+            />
             <Tile label={`Est. cost · ${days}d`} value={usd(t.costUsd)} sub={t.answer ? `${usd(t.costUsd / Math.max(1, asked))} per question · paid from credits` : 'Bedrock list prices'} />
           </div>
 
@@ -265,6 +271,19 @@ export default function DocsAssistantPanel() {
               )}
             </Card>
           </div>
+
+          {data.unhelpful.length > 0 && (
+            <Card title="Marked not helpful" subtitle="Answers readers gave a thumbs down. Check the docs these questions point to.">
+              <div className="max-h-[440px] divide-y divide-[var(--color-border)] overflow-y-auto">
+                {data.unhelpful.map((q, i) => (
+                  <div key={i} className="px-4 py-2.5">
+                    <p className="text-[13px] text-white">{q.question || '(text removed after 30 days)'}</p>
+                    <p className="mt-0.5 font-mono text-[10.5px] text-[var(--color-text-muted)]">{ago(q.at)}{q.model ? ` · ${shortModel(q.model)}` : ''}</p>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
 
           {data.byModel.length > 1 && (
             <Card title="By model" subtitle="The backup model only answers when the main one is throttled.">
