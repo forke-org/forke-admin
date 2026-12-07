@@ -51,11 +51,12 @@ export type DocsAssistantOverview = {
   setUp: boolean
   state: DocsAssistantState | null
   days: number
-  totals: { questions: number; answer: number; abstain: number; clarify: number; smalltalk: number; error: number; inputTokens: number; outputTokens: number; costUsd: number; avgMs: number; p95Ms: number; followUps: number }
+  totals: { questions: number; answer: number; abstain: number; clarify: number; smalltalk: number; error: number; inputTokens: number; outputTokens: number; costUsd: number; avgMs: number; p95Ms: number; followUps: number; helpful: number; unhelpful: number; cached: number }
   byModel: { model: string; answers: number; inputTokens: number; outputTokens: number; costUsd: number }[]
   daily: { day: string; answer: number; declined: number; error: number; costUsd: number }[]
   topPages: { url: string; count: number }[]
   unanswered: { at: string; status: string; question: string; page: string }[]
+  unhelpful: { at: string; question: string; model: string }[]
   recent: { at: string; status: string; question: string; ms: number; sources: number; model: string }[]
 }
 
@@ -69,15 +70,16 @@ export async function getDocsAssistantAction(days = 30): Promise<{ success: bool
   const range = [1, 7, 30, 90].includes(days) ? days : 30
   const empty: DocsAssistantOverview = {
     setUp: false, state: null, days: range,
-    totals: { questions: 0, answer: 0, abstain: 0, clarify: 0, smalltalk: 0, error: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, avgMs: 0, p95Ms: 0, followUps: 0 },
-    byModel: [], daily: [], topPages: [], unanswered: [], recent: [],
+    totals: { questions: 0, answer: 0, abstain: 0, clarify: 0, smalltalk: 0, error: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, avgMs: 0, p95Ms: 0, followUps: 0, helpful: 0, unhelpful: 0, cached: 0 },
+    byModel: [], daily: [], topPages: [], unanswered: [], unhelpful: [], recent: [],
   }
   try {
     const exists = rows(await db.execute(sql`SELECT to_regclass('public.docs_search_events') IS NOT NULL AS ok`))[0]
     if (!exists?.ok) return { success: true, data: empty }
 
     const since = sql`now() - make_interval(days => ${range})`
-    const [stateRes, totalsRes, modelRes, dailyRes, pagesRes, unansweredRes, recentRes] = await Promise.all([
+    const hasFeedback = rows(await db.execute(sql`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'docs_search_events' AND column_name = 'feedback') AS ok`))[0]?.ok === true
+    const [stateRes, totalsRes, modelRes, dailyRes, pagesRes, unansweredRes, recentRes, unhelpfulRes] = await Promise.all([
       db.execute(sql`SELECT * FROM docs_search_state WHERE id = 1`),
       db.execute(sql`SELECT count(*) AS questions,
           count(*) FILTER (WHERE status = 'answer') AS answer,
@@ -86,6 +88,7 @@ export async function getDocsAssistantAction(days = 30): Promise<{ success: bool
           count(*) FILTER (WHERE status = 'smalltalk') AS smalltalk,
           count(*) FILTER (WHERE status = 'error') AS error,
           count(*) FILTER (WHERE turns > 0) AS follow_ups,
+          ${hasFeedback ? sql`count(*) FILTER (WHERE feedback = 1) AS helpful, count(*) FILTER (WHERE feedback = -1) AS unhelpful, count(*) FILTER (WHERE cached) AS cached,` : sql`0 AS helpful, 0 AS unhelpful, 0 AS cached,`}
           coalesce(avg(latency_ms) FILTER (WHERE status IN ('answer','abstain','clarify')), 0) AS avg_ms,
           coalesce(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) FILTER (WHERE status IN ('answer','abstain','clarify')), 0) AS p95_ms
         FROM docs_search_events WHERE created_at >= ${since}`),
@@ -103,6 +106,9 @@ export async function getDocsAssistantAction(days = 30): Promise<{ success: bool
         WHERE created_at >= ${since} AND status IN ('abstain','clarify') AND question <> '' ORDER BY created_at DESC LIMIT 25`),
       db.execute(sql`SELECT created_at, status, question, latency_ms, cardinality(sources) AS sources, model FROM docs_search_events
         ORDER BY created_at DESC LIMIT 30`),
+      hasFeedback
+        ? db.execute(sql`SELECT created_at, question, model FROM docs_search_events WHERE created_at >= ${since} AND feedback = -1 ORDER BY created_at DESC LIMIT 25`)
+        : Promise.resolve([]),
     ])
 
     const s = rows(stateRes)[0]
@@ -141,13 +147,14 @@ export async function getDocsAssistantAction(days = 30): Promise<{ success: bool
         setUp: true, state, days: range,
         totals: {
           questions: num(t.questions), answer: num(t.answer), abstain: num(t.abstain), clarify: num(t.clarify), smalltalk: num(t.smalltalk), error: num(t.error),
-          followUps: num(t.follow_ups),
+          followUps: num(t.follow_ups), helpful: num(t.helpful), unhelpful: num(t.unhelpful), cached: num(t.cached),
           inputTokens: byModel.reduce((a, m) => a + m.inputTokens, 0), outputTokens: byModel.reduce((a, m) => a + m.outputTokens, 0),
           costUsd: byModel.reduce((a, m) => a + m.costUsd, 0), avgMs: Math.round(num(t.avg_ms)), p95Ms: Math.round(num(t.p95_ms)),
         },
         byModel, daily,
         topPages: rows(pagesRes).map((r) => ({ url: String(r.url), count: num(r.count) })),
         unanswered: rows(unansweredRes).map((r) => ({ at: iso(r.created_at)!, status: String(r.status), question: String(r.question), page: String(r.page ?? '') })),
+        unhelpful: rows(unhelpfulRes).map((r) => ({ at: iso(r.created_at)!, question: String(r.question), model: String(r.model ?? '') })),
         recent: rows(recentRes).map((r) => ({ at: iso(r.created_at)!, status: String(r.status), question: String(r.question), ms: num(r.latency_ms), sources: num(r.sources), model: String(r.model) })),
       },
     }
