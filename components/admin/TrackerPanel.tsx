@@ -13,7 +13,6 @@
 import React, { useCallback, useEffect, useState, useMemo, useRef } from 'react'
 import { MousePointerClick, Users, Target, FileText, ExternalLink, RefreshCw, ChevronLeft, ChevronRight, Radar, LineChart, ShieldOff } from 'lucide-react'
 import { getTrackerData, getSignupSourceBreakdown, type TrackerData } from '@/lib/admin-dashboard-actions'
-import { getMailActivationAction } from '@/lib/actions/mail-users-actions'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/utils/cn'
 import WorldHeatmap, { countryName } from '@/components/admin/WorldHeatmap'
@@ -333,17 +332,6 @@ export default function TrackerPanel() {
   const [campaignSource, setCampaignSource] = useState('')
   const loadVersion = useRef(0)
   // All-time signups by source (real conversions, predates the click tracker).
-  const [mailActivation, setMailActivation] = useState<{ joined: number; activated: number } | null>(null)
-  const [mailActivationLoaded, setMailActivationLoaded] = useState(false)
-  useEffect(() => {
-    let active = true
-    getMailActivationAction().then((result) => {
-      if (active) setMailActivation(result)
-    }).catch(() => {}).finally(() => {
-      if (active) setMailActivationLoaded(true)
-    })
-    return () => { active = false }
-  }, [])
   const [signupSources, setSignupSources] = useState<{ source: string; count: number }[]>([])
   const [signupTotal, setSignupTotal] = useState(0)
   // Recent-clicks feed pagination (data is already capped to 25 rows server-side).
@@ -624,14 +612,6 @@ export default function TrackerPanel() {
           </Card>
           {/* Per-source funnel */}
           <FunnelCard funnel={funnel} />
-          <Card title="Forke Mail activation" subtitle="Early-access workspaces that joined in the last 30 days and had seven full days to send">
-            {!mailActivationLoaded ? <Skeleton className="h-9 w-36 rounded-md" /> : mailActivation ? (
-              <p className="text-sm text-white/75">
-                <span className="font-mono text-white">{mailActivation.activated.toLocaleString()} of {mailActivation.joined.toLocaleString()}</span>
-                {' '}workspaces sent a production email within seven days.
-              </p>
-            ) : <p className="text-xs text-[var(--color-text-muted)]">Mail activation data is unavailable.</p>}
-          </Card>
 
 
           {/* All-time signups by source */}
