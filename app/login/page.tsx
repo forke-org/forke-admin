@@ -13,18 +13,18 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { adminLogin } from '@/lib/admin-actions'
 import { LAND_MASK } from '@/lib/globe-land'
-import { mountMailGlobe } from '@/lib/mail-globe'
+import { mountMatchGlobe } from '@/lib/match-globe'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, Eye, EyeOff, Loader2, XCircle } from 'lucide-react'
 
-/** Same look as the Forke Mail login: the form on the left, the ASCII mail globe on the right. */
+/** The form on the left, and on the right an ASCII globe where founders and developers get matched. */
 
 const fieldClass =
   'h-10 w-full rounded-[6px] border border-[rgba(240,227,222,0.16)] bg-[color-mix(in_srgb,#f4f4f5_3%,#1a1919)] px-3 text-sm text-[#f4f4f5] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[#5f5c5a] hover:border-[color-mix(in_srgb,#f4f4f5_22%,transparent)] focus:border-accent focus:ring-3 focus:ring-accent/15'
 
 function Globe() {
   const canvas = useRef<HTMLCanvasElement>(null)
-  useEffect(() => (canvas.current ? mountMailGlobe(canvas.current, LAND_MASK) : undefined), [])
+  useEffect(() => (canvas.current ? mountMatchGlobe(canvas.current, LAND_MASK) : undefined), [])
   return <canvas ref={canvas} aria-hidden className="absolute inset-0 block h-full w-full" />
 }
 

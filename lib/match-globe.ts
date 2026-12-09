@@ -9,9 +9,10 @@
  */
 
 type Vec = [number, number, number];
-type Mail = { a: Vec; b: Vec; start: number; dur: number; height: number };
+type Pin = { v: Vec; role: 'founder' | 'developer'; phase: number; lit: number; busy: boolean };
+type Match = { f: Pin; d: Pin; start: number; draw: number; hold: number; fade: number; height: number };
 
-export function mountMailGlobe(canvas: HTMLCanvasElement, landB64: string): () => void {
+export function mountMatchGlobe(canvas: HTMLCanvasElement, landB64: string): () => void {
   const raw = atob(landB64);
   const land = new Uint8Array(360 * 180);
   for (let i = 0; i < raw.length; i++) {
@@ -71,21 +72,121 @@ export function mountMailGlobe(canvas: HTMLCanvasElement, landB64: string): () =
     return [a[0] * k1 + b[0] * k2, a[1] * k1 + b[1] * k2, a[2] * k1 + b[2] * k2];
   }
 
-  const mails: Mail[] = [];
-  const pulses: { v: Vec; start: number }[] = [];
+  const pins: Pin[] = CITIES.map((c, i) => ({ v: toVec(c[0], c[1]), role: i % 2 === 0 ? 'founder' : 'developer', phase: Math.random() * Math.PI * 2, lit: 0, busy: false }));
+  const matches: Match[] = [];
   let spin = 0.9;
-  function frontFacing(v: Vec) { const p = view(v, spin); return p[2] > 0.15 && p[0] > -0.05; }
+  const facing = (v: Vec) => { const p = view(v, spin); return p[2] > 0.2 && p[0] > -0.02; };
+
   function spawn(now: number) {
-    for (let tries = 0; tries < 40; tries++) {
-      const a = CITIES[Math.floor(Math.random() * CITIES.length)];
-      const b = CITIES[Math.floor(Math.random() * CITIES.length)];
-      if (a === b) continue;
-      const va = toVec(a[0], a[1]), vb = toVec(b[0], b[1]);
-      const dist = Math.acos(Math.min(1, va[0] * vb[0] + va[1] * vb[1] + va[2] * vb[2]));
-      if (dist < 0.35 || dist > 1.9) continue;
-      if (!frontFacing(va)) continue;
-      mails.push({ a: va, b: vb, start: now, dur: 2200 + dist * 1400, height: 0.12 + dist * 0.12 });
+    const founders = pins.filter((p) => p.role === 'founder' && !p.busy && facing(p.v));
+    const developers = pins.filter((p) => p.role === 'developer' && !p.busy && facing(p.v));
+    for (let tries = 0; tries < 30 && founders.length && developers.length; tries++) {
+      const f = founders[Math.floor(Math.random() * founders.length)];
+      const d = developers[Math.floor(Math.random() * developers.length)];
+      const dist = Math.acos(Math.min(1, f.v[0] * d.v[0] + f.v[1] * d.v[1] + f.v[2] * d.v[2]));
+      if (dist < 0.3 || dist > 1.7) continue;
+      f.busy = true; d.busy = true;
+      matches.push({ f, d, start: now, draw: 1100 + dist * 700, hold: 1700, fade: 700, height: 0.1 + dist * 0.14 });
       return;
+    }
+  }
+
+  function arcPoint(m: Match, u: number) {
+    const p = view(slerp(m.f.v, m.d.v, u), spin);
+    const lift = 1 + Math.sin(Math.PI * u) * m.height;
+    const [x, y] = project(p, lift);
+    return { x, y, hidden: p[2] < 0 && Math.hypot(p[0] * lift, p[1] * lift) < 1 };
+  }
+
+  function drawPins(now: number) {
+    for (const pin of pins) {
+      const p = view(pin.v, spin);
+      if (p[2] < 0.05) continue;
+      const [x, y] = project(p);
+      const depth = Math.min(1, p[2] * 1.4);
+      const breathe = 0.5 + 0.5 * Math.sin(now / 1400 + pin.phase);
+      pin.lit = Math.max(0, pin.lit - 0.012);
+      const glow = Math.max(pin.lit, 0);
+      const size = Math.max(6, R / 38) * (1 + glow * 0.3);
+      ctx.fillStyle = `rgba(13,9,8,${(0.88 * depth).toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(x, y, size * 1.15, 0, Math.PI * 2); ctx.fill();
+      if (breathe > 0.7 || glow > 0) {
+        const k = glow > 0 ? glow : (breathe - 0.7) / 0.3;
+        ctx.strokeStyle = pin.role === 'founder' ? `rgba(255,122,0,${(k * 0.45 * depth).toFixed(3)})` : `rgba(240,227,222,${(k * 0.35 * depth).toFixed(3)})`;
+        ctx.lineWidth = 1;
+        const ring = size * (1.8 + (1 - k) * 0.8);
+        ctx.beginPath(); ctx.ellipse(x, y, ring, ring * Math.max(0.4, p[2]), 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      if (pin.role === 'founder') {
+        ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 4);
+        const d = size * 0.62;
+        ctx.fillStyle = `rgba(255,122,0,${(0.7 + 0.3 * Math.max(glow, breathe * 0.4)) * depth})`;
+        ctx.fillRect(-d / 2, -d / 2, d, d);
+        ctx.strokeStyle = `rgba(255,214,170,${(0.35 + 0.5 * glow) * depth})`;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-d / 2, -d / 2, d, d);
+        ctx.restore();
+      } else {
+        ctx.strokeStyle = `rgba(240,227,222,${(0.55 + 0.45 * Math.max(glow, breathe * 0.4)) * depth})`;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.arc(x, y, size * 0.5, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = `rgba(240,227,222,${(0.35 + 0.65 * glow) * depth})`;
+        ctx.beginPath(); ctx.arc(x, y, size * 0.2, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+
+  function chip(x: number, y: number, text: string, alpha: number) {
+    ctx.save();
+    ctx.font = `500 ${Math.max(11, Math.round(R / 34))}px ${FONT}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(text).width + 18, h = Math.max(20, Math.round(R / 19));
+    ctx.fillStyle = `rgba(21,14,10,${(alpha * 0.96).toFixed(3)})`;
+    ctx.strokeStyle = `rgba(255,122,0,${(alpha * 0.9).toFixed(3)})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = `rgba(255,163,71,${alpha.toFixed(3)})`;
+    ctx.fillText(text, x, y + 0.5);
+    ctx.restore();
+  }
+
+  function drawMatches(now: number) {
+    for (let i = matches.length - 1; i >= 0; i--) {
+      const m = matches[i];
+      const age = now - m.start;
+      const total = m.draw + m.hold + m.fade;
+      if (age >= total) { m.f.busy = false; m.d.busy = false; matches.splice(i, 1); continue; }
+      const drawn = Math.min(1, age / m.draw);
+      const ease = 1 - Math.pow(1 - drawn, 3);
+      const alpha = age > m.draw + m.hold ? 1 - (age - m.draw - m.hold) / m.fade : 1;
+      if (age < 60) m.f.lit = 1;
+      const STEPS = 56;
+      let prev = arcPoint(m, 0);
+      for (let s = 1; s <= STEPS; s++) {
+        const u = (ease * s) / STEPS;
+        const pt = arcPoint(m, u);
+        if (!pt.hidden && !prev.hidden) {
+          const k = u;
+          const r = Math.round(255 + (240 - 255) * k), g = Math.round(122 + (227 - 122) * k), b = Math.round(0 + 222 * k);
+          ctx.strokeStyle = `rgba(${r},${g},${b},${(0.25 + 0.6 * (s / STEPS)) * alpha})`;
+          ctx.lineWidth = 1.2 + 1.3 * (s / STEPS);
+          ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(pt.x, pt.y); ctx.stroke();
+        }
+        prev = pt;
+      }
+      if (drawn < 1) {
+        const head = arcPoint(m, ease);
+        if (!head.hidden) {
+          ctx.fillStyle = `rgba(255,163,71,${alpha})`;
+          ctx.beginPath(); ctx.arc(head.x, head.y, 3.2, 0, Math.PI * 2); ctx.fill();
+        }
+      } else {
+        m.d.lit = Math.max(m.d.lit, alpha);
+        m.f.lit = Math.max(m.f.lit, alpha);
+        const top = arcPoint(m, 0.5);
+        const pop = Math.min(1, (age - m.draw) / 220);
+        if (!top.hidden) chip(top.x, top.y - 16 - (1 - pop) * 5, 'matched', alpha * pop);
+      }
     }
   }
 
@@ -145,73 +246,6 @@ export function mountMailGlobe(canvas: HTMLCanvasElement, landB64: string): () =
     ctx.beginPath(); ctx.arc(CX, CY, R + 0.5, -Math.PI / 2, Math.PI / 2); ctx.stroke();
   }
 
-  function envelope(x: number, y: number, angle: number, size: number, alpha: number) {
-    ctx.save();
-    ctx.translate(x, y); ctx.rotate(angle);
-    const w = size, h = size * 0.68;
-    ctx.fillStyle = `rgba(21,20,20,${alpha})`;
-    ctx.strokeStyle = `rgba(255,163,71,${alpha})`;
-    ctx.lineWidth = 1.1;
-    ctx.beginPath(); ctx.rect(-w / 2, -h / 2, w, h); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-w / 2, -h / 2); ctx.lineTo(0, h * 0.1); ctx.lineTo(w / 2, -h / 2); ctx.stroke();
-    ctx.restore();
-  }
-
-  function drawMails(now: number) {
-    for (let m = mails.length - 1; m >= 0; m--) {
-      const mail = mails[m];
-      const t = (now - mail.start) / mail.dur;
-      if (t >= 1) {
-        pulses.push({ v: mail.b, start: now });
-        mails.splice(m, 1);
-        continue;
-      }
-      const head = Math.min(1, t * 1.15);
-      const tail = Math.max(0, head - 0.42);
-      const STEPS = 48;
-      let prev: { x: number; y: number; hidden: boolean } | null = null;
-      for (let s = 0; s <= STEPS; s++) {
-        const u = tail + ((head - tail) * s) / STEPS;
-        const p = view(slerp(mail.a, mail.b, u), spin);
-        const lift = 1 + Math.sin(Math.PI * u) * mail.height;
-        const pt = project(p, lift);
-        const hidden = p[2] < 0 && Math.hypot(p[0] * lift, p[1] * lift) < 1;
-        if (prev && !hidden && !prev.hidden) {
-          const k = s / STEPS;
-          ctx.strokeStyle = `rgba(255,122,0,${(k * 0.85).toFixed(3)})`;
-          ctx.lineWidth = 0.6 + k * 1.2;
-          ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(pt[0], pt[1]); ctx.stroke();
-        }
-        prev = { x: pt[0], y: pt[1], hidden };
-      }
-      const hp = view(slerp(mail.a, mail.b, head), spin);
-      const hl = 1 + Math.sin(Math.PI * head) * mail.height;
-      const ahead = view(slerp(mail.a, mail.b, Math.min(1, head + 0.02)), spin);
-      const p1 = project(hp, hl), p2 = project(ahead, 1 + Math.sin(Math.PI * Math.min(1, head + 0.02)) * mail.height);
-      const visible = !(hp[2] < 0 && Math.hypot(hp[0] * hl, hp[1] * hl) < 1);
-      const fade = Math.min(1, t * 6, (1 - t) * 8);
-      if (visible) envelope(p1[0], p1[1], Math.atan2(p2[1] - p1[1], p2[0] - p1[0]), Math.max(9, R / 26), fade);
-      if (t < 0.15) {
-        const sp = project(view(mail.a, spin));
-        ctx.fillStyle = `rgba(255,163,71,${(1 - t / 0.15) * 0.9})`;
-        ctx.beginPath(); ctx.arc(sp[0], sp[1], 2, 0, Math.PI * 2); ctx.fill();
-      }
-    }
-    for (let i = pulses.length - 1; i >= 0; i--) {
-      const pl = pulses[i];
-      const k = (now - pl.start) / 1100;
-      if (k >= 1) { pulses.splice(i, 1); continue; }
-      const p = view(pl.v, spin);
-      if (p[2] < 0) continue;
-      const [x, y] = project(p);
-      const rad = 3 + k * R * 0.07;
-      ctx.strokeStyle = `rgba(255,122,0,${(1 - k) * 0.9})`;
-      ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.ellipse(x, y, rad, rad * Math.max(0.35, p[2]), 0, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = `rgba(255,163,71,${1 - k})`;
-      ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill();
-    }
-  }
 
   function drawStars(now: number) {
     for (let i = 0; i < 70; i++) {
@@ -227,15 +261,16 @@ export function mountMailGlobe(canvas: HTMLCanvasElement, landB64: string): () =
   resize();
   window.addEventListener('resize', resize);
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let raf = 0, nextSpawn = 0;
+  let raf = 0, nextSpawn = 600;
   function frame(now: number) {
     if (!reduce) spin = 0.9 + now * 0.00006;
-    if (now >= nextSpawn && mails.length < 9) { spawn(now); nextSpawn = now + 320 + Math.random() * 420; }
+    if (!reduce && now >= nextSpawn && matches.length < 4) { spawn(now); nextSpawn = now + 1500 + Math.random() * 1100; }
     ctx.clearRect(0, 0, W, H);
     drawStars(now);
     drawAtmosphere();
     drawGlobe();
-    drawMails(now);
+    drawMatches(now);
+    drawPins(now);
     raf = requestAnimationFrame(frame);
   }
   raf = requestAnimationFrame(frame);
