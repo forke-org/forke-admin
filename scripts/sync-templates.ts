@@ -9,11 +9,11 @@
  */
 
 import { writeFileSync } from 'node:fs'
-import { forkeMailTemplateSources } from '../lib/email'
+import { templateSources } from '../lib/email'
 
 async function main() {
   const out = process.argv[2]
-  const sources = forkeMailTemplateSources().map((t) => ({
+  const sources = templateSources().map((t) => ({
     ...t,
     kind: t.kind ?? 'transactional',
   }))
@@ -22,9 +22,9 @@ async function main() {
     writeFileSync(out, JSON.stringify(sources))
     console.log(`Wrote ${sources.length} templates to ${out}`)
   } else {
-    const base = (process.env.EMAIL_API_URL || 'https://mail.forke.space/api/forke-mail').replace(/\/api\/forke-mail\/?$/, '')
-    const key = (process.env.FORKE_MAIL_API_KEY || '').replace(/^["']|["']$/g, '')
-    if (!key) throw new Error('FORKE_MAIL_API_KEY is not set')
+    const base = (process.env.SENVOR_API_URL || 'https://app.usesenvor.com/api/compat').replace(/\/api\/compat\/?$/, '')
+    const key = (process.env.SENVOR_API_KEY || '').replace(/^["']|["']$/g, '')
+    if (!key) throw new Error('SENVOR_API_KEY is not set')
     const headers = {
       Authorization: `Bearer ${key}`,
       'Content-Type': 'application/json',

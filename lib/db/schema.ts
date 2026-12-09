@@ -220,9 +220,9 @@ export const subscribers = pgTable('subscribers', {
   source: text('source').notNull().default('direct'), // primary, queryable marketing channel
   attribution: jsonb('attribution'), // full first-touch blob { medium, campaign, referrer, landingPage }
   createdAt: timestamp('created_at').defaultNow().notNull(),
-  // Lifecycle, mirrored from Forke Mail by /api/webhooks/forke-mail.
+  // Lifecycle, mirrored from senvor by /api/webhooks/senvor.
   status: text('status').notNull().default('active'), // active | unsubscribed | bounced | complained | invalid
-  statusReason: text('status_reason'), // Forke Mail suppression source, e.g. unsubscribe_link, ses_bounce, dormancy
+  statusReason: text('status_reason'), // senvor suppression source, e.g. unsubscribe_link, ses_bounce, dormancy
   statusChangedAt: timestamp('status_changed_at', { withTimezone: true }),
   pausedUntil: timestamp('paused_until', { withTimezone: true }),
   topicsOptedOut: text('topics_opted_out').array().notNull().default(sql`'{}'::text[]`),
@@ -237,8 +237,8 @@ export const adminSessions = pgTable('admin_sessions', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 })
 
-// Forke Mail webhook delivery ids already applied (replay protection).
-export const forkeMailWebhookDeliveries = pgTable('forke_mail_webhook_deliveries', {
+// senvor webhook delivery ids already applied (replay protection).
+export const emailWebhookDeliveries = pgTable('email_webhook_deliveries', {
   deliveryId: text('delivery_id').primaryKey(),
   eventType: text('event_type').notNull(),
   receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),

@@ -310,11 +310,11 @@ function emailShell(opts: {
 }
 
 // ----------------------------------------------------------------------------
-// Forke Mail transport helpers (quote-stripping kept identical to before)
+// senvor transport helpers (quote-stripping kept identical to before)
 // ----------------------------------------------------------------------------
 
 function resolveMailApiKey(): string {
-  let apiKey = process.env.FORKE_MAIL_API_KEY || ''
+  let apiKey = process.env.SENVOR_API_KEY || ''
   if (apiKey.startsWith('"') && apiKey.endsWith('"')) apiKey = apiKey.slice(1, -1)
   if (apiKey.startsWith("'") && apiKey.endsWith("'")) apiKey = apiKey.slice(1, -1)
   return apiKey
@@ -358,8 +358,8 @@ export function editorialEmailUrl(path: string): string {
 }
 
 /**
- * Posts an email through Forke Mail. Fail-soft: logs and returns false, never throws,
- * so a Forke Mail outage can never block the underlying action.
+ * Posts an email through senvor. Fail-soft: logs and returns false, never throws,
+ * so a senvor outage can never block the underlying action.
  */
 /**
  * Low-level single send. Returns a structured result so callers can tell a
@@ -374,7 +374,7 @@ async function sendMailResult(
 ): Promise<{ ok: boolean; retryable: boolean; retryAfterMs?: number }> {
   const apiKey = resolveMailApiKey()
   if (!apiKey) {
-    console.warn(`⚠️ FORKE_MAIL_API_KEY is not configured. Skipping ${label} email.`)
+    console.warn(`⚠️ SENVOR_API_KEY is not configured. Skipping ${label} email.`)
     return { ok: false, retryable: false }
   }
   try {
@@ -394,7 +394,7 @@ async function sendMailResult(
     })
     if (!res.ok) {
       const errText = await res.text()
-      console.error(`Failed to send ${label} email via Forke Mail (${res.status}):`, errText)
+      console.error(`Failed to send ${label} email via senvor (${res.status}):`, errText)
       // 429 (rate limit) and 5xx are transient, safe to retry.
       const retryable = res.status === 429 || res.status >= 500
       const retryHeader = res.headers.get('retry-after')
@@ -418,7 +418,7 @@ async function sendTemplateEmail(
 ): Promise<boolean> {
   const apiKey = resolveMailApiKey()
   if (!apiKey) {
-    console.warn(`⚠️ FORKE_MAIL_API_KEY is not configured. Skipping ${label} email.`)
+    console.warn(`⚠️ SENVOR_API_KEY is not configured. Skipping ${label} email.`)
     return false
   }
   try {
@@ -428,7 +428,7 @@ async function sendTemplateEmail(
       body: JSON.stringify({ from: fromEmail, to: toEmail, reply_to: 'support@forke.space', template, data }),
     })
     if (!res.ok) {
-      console.error(`Failed to send ${label} email via Forke Mail (${res.status}):`, await res.text())
+      console.error(`Failed to send ${label} email via senvor (${res.status}):`, await res.text())
       return false
     }
     return true
@@ -438,18 +438,18 @@ async function sendTemplateEmail(
   }
 }
 
-async function trackForkeMailEvent(email: string, event: string, contact?: { first_name?: string; last_name?: string }): Promise<void> {
+async function trackEmailEvent(email: string, event: string, contact?: { first_name?: string; last_name?: string }): Promise<void> {
   const apiKey = resolveMailApiKey()
   if (!apiKey) return
   try {
-    const res = await fetch(`${MAIL_API.replace(/\/api\/forke-mail$/, '')}/api/events`, {
+    const res = await fetch(`${MAIL_API.replace(/\/api\/compat$/, '')}/api/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({ email, event, contact: contact || {} }),
     })
-    if (!res.ok) console.error(`Failed to record ${event} in Forke Mail (${res.status}):`, await res.text())
+    if (!res.ok) console.error(`Failed to record ${event} in senvor (${res.status}):`, await res.text())
   } catch (error) {
-    console.error(`Error recording ${event} in Forke Mail:`, error)
+    console.error(`Error recording ${event} in senvor:`, error)
   }
 }
 
@@ -458,7 +458,7 @@ function resolveDashboardUrl(): string {
 }
 
 function resolveBroadcastSegment(): string {
-  const value = process.env.FORKE_MAIL_BROADCAST_SEGMENT
+  const value = process.env.SENVOR_BROADCAST_SEGMENT
   return (value === undefined ? 'Engaged readers' : value).replace(/^["']|["']$/g, '').trim()
 }
 
@@ -655,7 +655,7 @@ export function buildOwnerFirstTaskEmail(name: string, recentPosts?: BlogEmailRe
   })
 }
 
-export interface ForkeMailTemplateSource {
+export interface TemplateSource {
   name: string
   subject: string
   html: string
@@ -665,41 +665,7 @@ export interface ForkeMailTemplateSource {
 
 let exportSlots: { date: string; recentPosts: string } | undefined
 
-export function buildStatusIncidentEmail(): string {
-  return emailShell({
-    title: '{{subject}}',
-    preheader: '{{message}}',
-    banner: 'main-banner.png',
-    footerLabel: 'Forke Status',
-    footerExtra: `<p style="font-family:${BRAND.sans};font-size:11px;line-height:1.6;color:${BRAND.textFaint};margin:14px 0 0 0;">
-         You're receiving this because you subscribed to Forke status updates.
-         <a href="{{stop_url}}" style="color:${BRAND.textMuted};text-decoration:underline;">Stop status emails</a>.
-       </p>`,
-    bodyHtml: `
-      ${heading('{{heading}}', '{{subheading}}')}
-      ${calloutBox('{{label}}', '{{services}}')}
-      ${p('{{message}}')}
-      ${p('{{next_step}}')}
-      ${buttonPrimary('{{status_url}}', 'Open status page')}
-    `,
-  })
-}
 
-export function buildStatusConfirmEmail(): string {
-  return emailShell({
-    title: 'Confirm Forke status updates',
-    preheader: 'Confirm to get an email when a Forke service has a problem.',
-    banner: 'main-banner.png',
-    footerLabel: 'Forke Status',
-    bodyHtml: `
-      ${heading('Stay in the loop.', 'Confirm your subscription.')}
-      ${p('Someone asked to get an email whenever a Forke service has a problem, and again when it is fixed.')}
-      ${p('If that was you, confirm below. If not, ignore this email and nothing will be sent.')}
-      ${buttonPrimary('{{confirm_link}}', 'Confirm subscription')}
-      ${fallbackLink('{{confirm_link}}')}
-    `,
-  })
-}
 
 /** Label/value rows for receipts and plan details. */
 function detailsTable(rows: [string, string][]): string {
@@ -719,215 +685,6 @@ function detailsTable(rows: [string, string][]): string {
   `
 }
 
-type BillingEmail = { title: string; preheader: string; lead: string; accent: string; body: string }
-
-function billingEmail(e: BillingEmail): string {
-  return emailShell({
-    title: e.title,
-    preheader: e.preheader,
-    banner: 'main-banner.png',
-    footerLabel: 'Forke Mail',
-    footerExtra: `<p style="font-family:${BRAND.sans};font-size:11px;line-height:1.6;color:${BRAND.textFaint};margin:14px 0 0 0;">
-         You're getting this because you own the {{project}} project on Forke Mail. Billing emails are part of your account and can't be turned off.
-         Questions? Reply to <a href="mailto:support@forke.space" style="color:${BRAND.textMuted};text-decoration:underline;">support@forke.space</a>.
-       </p>`,
-    bodyHtml: `
-      ${heading(e.lead, e.accent)}
-      ${e.body}
-    `,
-  })
-}
-
-/** Billing lifecycle emails sent by Forke Mail (template names `billing-<kind>`). */
-export function forkeMailBillingTemplates(): ForkeMailTemplateSource[] {
-  const hi = p('Hi {{name}},')
-  const billingButton = buttonPrimary('{{billing_url}}', 'Open billing')
-  return [
-    {
-      name: 'billing-subscription-started',
-      subject: "You're on the {{plan_name}} plan",
-      html: billingEmail({
-        title: "You're on the {{plan_name}} plan",
-        preheader: 'Payment received. {{project}} is now on {{plan_name}}.',
-        lead: 'Welcome to {{plan_name}}.',
-        accent: 'Your payment went through.',
-        body: `
-          ${hi}
-          ${p('Thanks for subscribing. <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> is now on the {{plan_name}} plan, with {{monthly_emails}} emails a month and no daily limit. Your new limits apply right away.')}
-          ${detailsTable([['Plan', '{{plan_name}}'], ['Billing', '{{cycle}}'], ['Paid today', '{{amount}}'], ['Next renewal', '{{next_renewal}}'], ['Payment ID', '{{payment_id}}']])}
-          ${billingButton}
-          ${p('You can see invoices, change plans or cancel anytime from Billing.', 0)}
-        `,
-      }),
-    },
-    {
-      name: 'billing-payment-receipt',
-      subject: 'Receipt for your {{plan_name}} plan',
-      html: billingEmail({
-        title: 'Receipt for your {{plan_name}} plan',
-        preheader: 'We received {{amount}} for {{project}}.',
-        lead: 'Payment received.',
-        accent: 'Thanks for staying with us.',
-        body: `
-          ${hi}
-          ${p('Your {{plan_name}} plan for <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> has renewed. Here is your receipt.')}
-          ${detailsTable([['Plan', '{{plan_name}}'], ['Billing', '{{cycle}}'], ['Amount', '{{amount}}'], ['Next renewal', '{{next_renewal}}'], ['Payment ID', '{{payment_id}}']])}
-          ${billingButton}
-        `,
-      }),
-    },
-    {
-      name: 'billing-payment-failed',
-      subject: "Your Forke Mail payment didn't go through",
-      html: billingEmail({
-        title: "Your Forke Mail payment didn't go through",
-        preheader: 'We could not charge {{amount}} for {{project}}. Your plan is still active for now.',
-        lead: "Your payment didn't go through.",
-        accent: 'Your plan is still active.',
-        body: `
-          ${hi}
-          ${p('We tried to charge <strong style="color:#F4F4F5;font-weight:600;">{{amount}}</strong> for the {{plan_name}} plan on {{project}}, but the payment failed. This usually means the card expired, the UPI mandate was paused, or the bank declined it.')}
-          ${calloutBox('What happens next', 'Razorpay will retry the payment automatically over the next few days. If every retry fails, {{project}} moves to the Hobby plan and sending is limited to 100 emails a day.')}
-          ${p('Updating your payment method now keeps everything running without interruption.')}
-          ${billingButton}
-        `,
-      }),
-    },
-    {
-      name: 'billing-subscription-halted',
-      subject: '{{project}} moved to the Hobby plan',
-      html: billingEmail({
-        title: '{{project}} moved to the Hobby plan',
-        preheader: 'We could not collect payment, so your {{plan_name}} plan is paused.',
-        lead: 'Your {{plan_name}} plan is paused.',
-        accent: "We couldn't collect payment.",
-        body: `
-          ${hi}
-          ${p('After several attempts we were unable to charge your payment method, so <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> has moved to the Hobby plan.')}
-          ${calloutBox('What this means', 'You can keep sending up to 100 emails a day and 3,000 a month. Your contacts, templates, domains and history are all still there.')}
-          ${p('Choose a plan again whenever you are ready and your limits come back straight away.')}
-          ${buttonPrimary('{{billing_url}}', 'Choose a plan')}
-        `,
-      }),
-    },
-    {
-      name: 'billing-cancellation-scheduled',
-      subject: 'Your {{plan_name}} plan will end on {{period_end}}',
-      html: billingEmail({
-        title: 'Your {{plan_name}} plan will end on {{period_end}}',
-        preheader: 'Your plan stays active until {{period_end}}. No more charges after that.',
-        lead: "We've cancelled your renewal.",
-        accent: 'Your plan runs until {{period_end}}.',
-        body: `
-          ${hi}
-          ${p('Your {{plan_name}} plan for <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> will not renew. You keep every {{plan_name}} limit until <strong style="color:#F4F4F5;font-weight:600;">{{period_end}}</strong>, and you will not be charged again.')}
-          ${p('After that, {{project}} moves to the Hobby plan. Nothing is deleted.')}
-          ${buttonPrimary('{{billing_url}}', 'Keep my plan')}
-          ${p('Changed your mind? Choose the plan again from Billing before {{period_end}}.', 0)}
-        `,
-      }),
-    },
-    {
-      name: 'billing-subscription-ended',
-      subject: '{{project}} is now on the Hobby plan',
-      html: billingEmail({
-        title: '{{project}} is now on the Hobby plan',
-        preheader: 'Your {{plan_name}} plan has ended.',
-        lead: 'Your {{plan_name}} plan has ended.',
-        accent: "You're on Hobby now.",
-        body: `
-          ${hi}
-          ${p('<strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> is now on the Hobby plan: 3,000 emails a month and 100 a day. Your contacts, templates, domains and history are all still there.')}
-          ${p('Thanks for using {{plan_name}}. You can come back to it, or any other plan, at any time.')}
-          ${buttonPrimary('{{pricing_url}}', 'See plans')}
-        `,
-      }),
-    },
-    {
-      name: 'billing-trial-ending',
-      subject: 'Your Team trial ends on {{trial_end}}',
-      html: billingEmail({
-        title: 'Your Team trial ends on {{trial_end}}',
-        preheader: 'Choose a plan to keep your limits after {{trial_end}}.',
-        lead: 'Your trial ends soon.',
-        accent: 'Pick a plan to keep going.',
-        body: `
-          ${hi}
-          ${p('Your free Team trial for <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> ends on <strong style="color:#F4F4F5;font-weight:600;">{{trial_end}}</strong>. Choose a plan before then to keep sending without daily limits.')}
-          ${detailsTable([['Indie', '20,000 emails a month'], ['Team', '60,000 emails a month'], ['Business', '200,000 emails a month']])}
-          ${p('If you do nothing, {{project}} moves to the Hobby plan (3,000 emails a month) and keeps working.')}
-          ${buttonPrimary('{{billing_url}}', 'Choose a plan')}
-        `,
-      }),
-    },
-    {
-      name: 'billing-trial-ended',
-      subject: 'Your Team trial has ended',
-      html: billingEmail({
-        title: 'Your Team trial has ended',
-        preheader: '{{project}} is now on the Hobby plan.',
-        lead: 'Your trial has ended.',
-        accent: "You're on Hobby now.",
-        body: `
-          ${hi}
-          ${p('Your Team trial for <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> is over, so it has moved to the Hobby plan: 3,000 emails a month and 100 a day. Everything you set up is still there.')}
-          ${p('Upgrade any time to get your limits back.')}
-          ${buttonPrimary('{{billing_url}}', 'Choose a plan')}
-        `,
-      }),
-    },
-    {
-      name: 'billing-usage-extra',
-      subject: "You've used your {{included}} included emails",
-      html: billingEmail({
-        title: "You've used your {{included}} included emails",
-        preheader: 'Sending continues. Extra emails are {{overage_rate}}.',
-        lead: "You've used your included emails.",
-        accent: 'Sending continues.',
-        body: `
-          ${hi}
-          ${p('<strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> has sent {{used}} emails this month, past the {{included}} included in your {{plan_name}} plan. Nothing is paused: extra emails are billed at {{overage_rate}} with your next renewal.')}
-          ${detailsTable([['Sent this month', '{{used}}'], ['Included', '{{included}}'], ['Monthly limit', '{{ceiling}}'], ['Resets on', '{{reset_date}}']])}
-          ${p('Sending pauses at {{ceiling}} emails until {{reset_date}}. If you regularly send this much, a bigger plan costs less than extra emails.')}
-          ${billingButton}
-        `,
-      }),
-    },
-    {
-      name: 'billing-usage-limit',
-      subject: '{{project}} reached its monthly email limit',
-      html: billingEmail({
-        title: '{{project}} reached its monthly email limit',
-        preheader: 'Sending is paused until {{reset_date}}. Upgrade to resume now.',
-        lead: "You've hit this month's limit.",
-        accent: 'Sending is paused.',
-        body: `
-          ${hi}
-          ${p('<strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong> has sent {{used}} emails this month, the most the {{plan_name}} plan allows. New emails are paused until <strong style="color:#F4F4F5;font-weight:600;">{{reset_date}}</strong>.')}
-          ${calloutBox('Resume now', 'Upgrade to a bigger plan and sending starts again straight away. Queued broadcasts pick up where they left off.')}
-          ${buttonPrimary('{{billing_url}}', 'Upgrade plan')}
-        `,
-      }),
-    },
-    {
-      name: 'billing-dedicated-ip-active',
-      subject: 'Your dedicated IP add-on is active',
-      html: billingEmail({
-        title: 'Your dedicated IP add-on is active',
-        preheader: 'Payment received for the dedicated IP add-on on {{project}}.',
-        lead: 'Dedicated IP added.',
-        accent: 'Payment received.',
-        body: `
-          ${hi}
-          ${p('Thanks. The dedicated IP add-on is now active on <strong style="color:#F4F4F5;font-weight:600;">{{project}}</strong>. We warm new IPs up gradually, so your mail moves onto it over the next few weeks while delivery stays steady.')}
-          ${detailsTable([['Add-on', 'Dedicated IP (monthly)'], ['Paid today', '{{amount}}'], ['Next renewal', '{{next_renewal}}'], ['Payment ID', '{{payment_id}}']])}
-          ${billingButton}
-        `,
-      }),
-    },
-  ]
-}
-
 function templateHtml(build: () => string): string {
   exportSlots = { date: '{{date}}', recentPosts: '{{{recent_posts}}}' }
   try {
@@ -937,9 +694,8 @@ function templateHtml(build: () => string): string {
   }
 }
 
-export function forkeMailTemplateSources(): ForkeMailTemplateSource[] {
+export function templateSources(): TemplateSource[] {
   return [
-    ...forkeMailBillingTemplates(),
     { name: 'waitlist-welcome', subject: 'Welcome to the Forke Waitlist!', html: templateHtml(() => buildWelcomeEmail()) },
     { name: 'waitlist-follow-up', subject: 'What’s happening at Forke', html: templateHtml(() => buildWaitlistFollowUpEmail()) },
     { name: 'admin-invitation', subject: 'Action Required: Complete your Forke Admin Setup', html: templateHtml(() => buildAdminInvitationEmail('{{name}}', '{{invite_link}}')) },
@@ -950,8 +706,6 @@ export function forkeMailTemplateSources(): ForkeMailTemplateSource[] {
     { name: 'owner-first-task', subject: 'Post your first task on Forke', html: templateHtml(() => buildOwnerFirstTaskEmail('{{name}}')) },
     { name: 'owner-banned', subject: 'Your Forke account has been suspended', html: templateHtml(() => buildBannedEmail('{{name}}', 'owner', '{{review_link}}')) },
     { name: 'developer-banned', subject: 'Your Forke account has been suspended', html: templateHtml(() => buildBannedEmail('{{name}}', 'developer', '{{review_link}}')) },
-    { name: 'status-incident', subject: '{{subject}}', html: templateHtml(() => buildStatusIncidentEmail()) },
-    { name: 'status-subscribe-confirm', subject: 'Confirm Forke status updates', html: templateHtml(() => buildStatusConfirmEmail()) },
     {
       name: 'blog-post',
       kind: 'marketing',
@@ -998,10 +752,10 @@ export interface BlogEmailData {
   recentPosts?: BlogEmailRecent[]
   /** Card max-width override (preview only). Real sends use 600. */
   maxWidth?: number
-  /** Replaces the date and reading-time line (used to export the Forke Mail template). */
+  /** Replaces the date and reading-time line (used to export the senvor template). */
   meta?: string
   /**
-   * When true, append an unsubscribe footer. Forke Mail's Broadcasts API REQUIRES an
+   * When true, append an unsubscribe footer. senvor's Broadcasts API REQUIRES an
    * unsubscribe link and substitutes the {{unsubscribe_url}} token at
    * send time. Off for the preview page / any 1:1 use.
    */
@@ -1111,7 +865,7 @@ export function buildBlogEmail(data: BlogEmailData): string {
     ? `<p style="font-family:${BRAND.sans};font-size:15px;line-height:1.7;color:${BRAND.textBody};margin:0 0 12px;">${clampText(data.excerpt, 150)}</p>`
     : ''
 
-  // Broadcasts require an unsubscribe link; Forke Mail swaps the token at send time.
+  // Broadcasts require an unsubscribe link; senvor swaps the token at send time.
   const footerExtra = data.unsubscribe
     ? `<p style="font-family:${BRAND.sans};font-size:11px;line-height:1.6;color:${BRAND.textFaint};margin:14px 0 0 0;">
          You're receiving this because you subscribed to Forke updates.
@@ -1161,7 +915,7 @@ export interface ChangelogEmailData {
   recentPosts?: BlogEmailRecent[]
   /** When true, flags this email as a preview of a private/draft changelog. */
   isDraft?: boolean
-  /** Replaces the computed pieces with Forke Mail template placeholders. */
+  /** Replaces the computed pieces with senvor template placeholders. */
   slots?: { tag: string; date: string; summary: string } & ChangelogBlocks
 }
 
@@ -1190,7 +944,7 @@ function changelogMedia(url: string, title: string, changelogUrl: string): strin
   )
 }
 
-/** The changelog's variable sections, shared by the live email and the Forke Mail template data. */
+/** The changelog's variable sections, shared by the live email and the senvor template data. */
 export function changelogBlocks(data: Pick<ChangelogEmailData, 'title' | 'description' | 'improvements' | 'fixes' | 'mediaUrl'>, changelogUrl: string): ChangelogBlocks {
   const improvementsList = (data.improvements || []).filter((s) => s.trim())
   const fixesList = (data.fixes || []).filter((s) => s.trim())
@@ -1310,21 +1064,21 @@ export function buildChangelogEmail(data: ChangelogEmailData): string {
 // ----------------------------------------------------------------------------
 
 // ----------------------------------------------------------------------------
-// Forke Mail Broadcasts API, for BULK subscriber sends (e.g. blog announcements).
+// senvor Broadcasts API, for BULK subscriber sends (e.g. blog announcements).
 // Unlike the per-recipient /emails endpoint (metered against the daily quota),
 // a broadcast goes to a whole audience in one operation, shows up under the
 // "Broadcasts" tab, and is the right tool for newsletters. Subscribers live in
-// our Postgres `subscribers` table, NOT in Forke Mail, so before sending we sync
-// the DB emails into a Forke Mail audience as contacts.
+// our Postgres `subscribers` table, NOT in senvor, so before sending we sync
+// the DB emails into a senvor audience as contacts.
 // ----------------------------------------------------------------------------
 
-// All email goes through the Forke Mail API.
-const MAIL_API = (process.env.EMAIL_API_URL || 'https://mail.forke.space/api/forke-mail').replace(/\/+$/, '')
+// All email goes through the senvor API.
+const MAIL_API = (process.env.SENVOR_API_URL || 'https://app.usesenvor.com/api/compat').replace(/\/+$/, '')
 
 /**
  * Subscribers who should receive a broadcast on `topic`: status active, not
- * paused, and not opted out of the topic. Statuses are mirrored from Forke Mail
- * by /api/webhooks/forke-mail.
+ * paused, and not opted out of the topic. Statuses are mirrored from senvor
+ * by /api/webhooks/senvor.
  */
 async function loadBroadcastRecipients(topic: string): Promise<string[]> {
   const { db } = await import('./db')
@@ -1342,7 +1096,7 @@ async function loadBroadcastRecipients(topic: string): Promise<string[]> {
 }
 
 function resolveAudienceId(): string {
-  let id = process.env.FORKE_MAIL_AUDIENCE_ID || ''
+  let id = process.env.SENVOR_AUDIENCE_ID || ''
   if (id.startsWith('"') && id.endsWith('"')) id = id.slice(1, -1)
   if (id.startsWith("'") && id.endsWith("'")) id = id.slice(1, -1)
   id = id.trim()
@@ -1365,7 +1119,7 @@ async function mailApiFetch(path: string, init: RequestInit, apiKey: string, max
       attempt++
       const retryAfterHeader = res.headers.get('retry-after')
       const waitMs = retryAfterHeader ? Math.max(1000, parseInt(retryAfterHeader, 10) * 1000) : 1000 * Math.pow(2, attempt)
-      console.warn(`Forke Mail rate limit hit (429) on ${path}. Backing off for ${waitMs}ms (attempt ${attempt}/${maxRetries})…`)
+      console.warn(`senvor rate limit hit (429) on ${path}. Backing off for ${waitMs}ms (attempt ${attempt}/${maxRetries})…`)
       await sleep(waitMs)
       continue
     }
@@ -1386,7 +1140,7 @@ async function findAudienceByName(name: string, apiKey: string): Promise<string 
   }
 }
 
-/** Ensure an audience exists; returns its id. Uses FORKE_MAIL_AUDIENCE_ID if set. */
+/** Ensure an audience exists; returns its id. Uses SENVOR_AUDIENCE_ID if set. */
 async function ensureAudience(apiKey: string): Promise<string | null> {
   const configured = resolveAudienceId()
   if (configured) return configured
@@ -1402,19 +1156,19 @@ async function ensureAudience(apiKey: string): Promise<string | null> {
       body: JSON.stringify({ name: 'Forke Subscribers' }),
     }, apiKey)
     if (!res.ok) {
-      console.error('Failed to create Forke Mail audience:', await res.text())
+      console.error('Failed to create senvor audience:', await res.text())
       return null
     }
     const json = (await res.json()) as { id?: string }
-    console.warn(`Created Forke Mail audience ${json.id}. Set FORKE_MAIL_AUDIENCE_ID=${json.id} to reuse it.`)
+    console.warn(`Created senvor audience ${json.id}. Set SENVOR_AUDIENCE_ID=${json.id} to reuse it.`)
     return json.id ?? null
   } catch (err) {
-    console.error('Error creating Forke Mail audience:', err)
+    console.error('Error creating senvor audience:', err)
     return null
   }
 }
 
-/** Number of recipients Forke Mail actually queued (after suppressions and topic opt-outs). */
+/** Number of recipients senvor actually queued (after suppressions and topic opt-outs). */
 async function queuedRecipients(res: Response, fallback: number): Promise<number> {
   try {
     const json = (await res.clone().json()) as { recipients?: number }
@@ -1425,11 +1179,11 @@ async function queuedRecipients(res: Response, fallback: number): Promise<number
 }
 
 /**
- * Remove a deleted subscriber from Forke Mail so they stop receiving
- * broadcasts. Their suppression record (if any) is kept by Forke Mail.
+ * Remove a deleted subscriber from senvor so they stop receiving
+ * broadcasts. Their suppression record (if any) is kept by senvor.
  * Returns true when the contact is gone (or was never synced).
  */
-export async function removeSubscriberFromForkeMail(email: string): Promise<boolean> {
+export async function removeSubscriber(email: string): Promise<boolean> {
   const apiKey = resolveMailApiKey()
   if (!apiKey) return false
   try {
@@ -1442,14 +1196,14 @@ export async function removeSubscriberFromForkeMail(email: string): Promise<bool
     )
     return res.ok || res.status === 404
   } catch (err) {
-    console.error('Failed to remove subscriber from Forke Mail:', err)
+    console.error('Failed to remove subscriber from senvor:', err)
     return false
   }
 }
 
 /**
- * Sync DB subscriber emails into a Forke Mail audience as contacts. Idempotent:
- * Forke Mail treats re-adding an existing contact as a no-op (we ignore 409/already
+ * Sync DB subscriber emails into a senvor audience as contacts. Idempotent:
+ * senvor treats re-adding an existing contact as a no-op (we ignore 409/already
  * exists). Uses concurrent chunks for high performance while staying within rate limits.
  */
 async function syncContactsToAudience(audienceId: string, emails: string[], apiKey: string): Promise<number> {
@@ -1480,15 +1234,15 @@ async function syncContactsToAudience(audienceId: string, emails: string[], apiK
       await sleep(250)
     }
   }
-  // Brief pause before broadcast creation to let Forke Mail rate limit bucket fully recover
+  // Brief pause before broadcast creation to let senvor rate limit bucket fully recover
   await sleep(1000)
   return synced
 }
 
 /**
- * Announce a newly-published blog to every subscriber via Forke Mail's Broadcasts
+ * Announce a newly-published blog to every subscriber via senvor's Broadcasts
  * API (one audience send: does NOT burn the per-recipient daily quota). Fully
- * fail-soft: a missing key/audience or a Forke Mail hiccup logs and returns a zero
+ * fail-soft: a missing key/audience or a senvor hiccup logs and returns a zero
  * result; it must never block or throw into the blog-publish action.
  *
  * The DB import is lazy so this module stays importable in non-DB contexts
@@ -1506,7 +1260,7 @@ export async function sendBlogPublishedBroadcast(blog: {
 }): Promise<{ success: boolean; sentCount: number; broadcastId?: string; error?: string }> {
   const apiKey = resolveMailApiKey()
   if (!apiKey) {
-    console.warn('⚠️ FORKE_MAIL_API_KEY is not configured. Skipping blog broadcast.')
+    console.warn('⚠️ SENVOR_API_KEY is not configured. Skipping blog broadcast.')
     return { success: false, sentCount: 0 }
   }
 
@@ -1559,7 +1313,7 @@ export async function sendBlogPublishedBroadcast(blog: {
     }, apiKey)
     if (!createRes.ok) {
       const errText = await createRes.text()
-      console.error('Failed to create Forke Mail broadcast:', errText)
+      console.error('Failed to create senvor broadcast:', errText)
       return { success: false, sentCount: 0, error: errText }
     }
     const broadcast = (await createRes.json()) as { id: string }
@@ -1567,7 +1321,7 @@ export async function sendBlogPublishedBroadcast(blog: {
 
     // 4) Send it now, with retries.
     //
-    // Forke Mail can return a transient error if /send is called in the same instant
+    // senvor can return a transient error if /send is called in the same instant
     // the broadcast is created (e.g. status 400 "broadcast is still processing").
     // We retry with exponential backoff before giving up.
     let lastError = ''
@@ -1588,7 +1342,7 @@ export async function sendBlogPublishedBroadcast(blog: {
         }
       }
       lastError = await sendRes.text()
-      console.warn(`Forke Mail broadcast send attempt ${attempt} failed:`, lastError)
+      console.warn(`senvor broadcast send attempt ${attempt} failed:`, lastError)
       if (attempt < 4) {
         await new Promise((r) => setTimeout(r, 600 * Math.pow(2, attempt - 1)))
       }
@@ -1610,7 +1364,7 @@ export async function sendBlogPublishedBroadcast(blog: {
 }
 
 /**
- * Announce a newly-published changelog release to every subscriber via Forke Mail's Broadcasts API.
+ * Announce a newly-published changelog release to every subscriber via senvor's Broadcasts API.
  * Uses the exact same audience synchronization as sendBlogPublishedBroadcast.
  */
 export async function sendChangelogPublishedBroadcast(changelog: {
@@ -1627,8 +1381,8 @@ export async function sendChangelogPublishedBroadcast(changelog: {
 }): Promise<{ success: boolean; sentCount: number; broadcastId?: string; error?: string }> {
   const apiKey = resolveMailApiKey()
   if (!apiKey) {
-    console.warn('⚠️ FORKE_MAIL_API_KEY is not configured. Skipping changelog broadcast.')
-    return { success: false, sentCount: 0, error: 'FORKE_MAIL_API_KEY is not configured.' }
+    console.warn('⚠️ SENVOR_API_KEY is not configured. Skipping changelog broadcast.')
+    return { success: false, sentCount: 0, error: 'SENVOR_API_KEY is not configured.' }
   }
 
   // Resolve recipients: active, not paused, and not opted out of this topic.
@@ -1643,7 +1397,7 @@ export async function sendChangelogPublishedBroadcast(changelog: {
 
   // 1) Ensure an audience and 2) sync our subscribers into it as contacts.
   const audienceId = await ensureAudience(apiKey)
-  if (!audienceId) return { success: false, sentCount: 0, error: 'Failed to ensure Forke Mail audience.' }
+  if (!audienceId) return { success: false, sentCount: 0, error: 'Failed to ensure senvor audience.' }
   const synced = await syncContactsToAudience(audienceId, emails, apiKey)
 
   const changelogUrl = editorialEmailUrl('/changelog')
@@ -1687,7 +1441,7 @@ export async function sendChangelogPublishedBroadcast(changelog: {
     )
     if (!createRes.ok) {
       const errText = await createRes.text()
-      console.error('Failed to create Forke Mail changelog broadcast:', errText)
+      console.error('Failed to create senvor changelog broadcast:', errText)
       return { success: false, sentCount: 0, error: errText }
     }
     const broadcast = (await createRes.json()) as { id: string }
@@ -1719,7 +1473,7 @@ export async function sendChangelogPublishedBroadcast(changelog: {
       await sleep(attempt * 800)
     }
 
-    console.error('Failed to send Forke Mail changelog broadcast after retries:', lastError)
+    console.error('Failed to send senvor changelog broadcast after retries:', lastError)
     return { success: false, sentCount: 0, broadcastId, error: lastError }
   } catch (err) {
     console.error('Error dispatching changelog broadcast:', err)
@@ -1772,7 +1526,7 @@ export async function sendAdminInvitation(
 export async function sendOwnerApprovedEmail(toEmail: string, name: string): Promise<boolean> {
   const recent_posts = recentPostsBlock(await getRecentPostsForEmail())
   const sent = await sendTemplateEmail(toEmail, 'owner-approved', { name, sign_in_link: `${resolveDashboardUrl()}/signin`, recent_posts }, 'owner approval', 'Forke Approvals <approvals@forke.space>')
-  await trackForkeMailEvent(toEmail, 'owner.approved', { first_name: name })
+  await trackEmailEvent(toEmail, 'owner.approved', { first_name: name })
   return sent
 }
 
@@ -1796,7 +1550,7 @@ export async function sendDeveloperBannedEmail(toEmail: string, name: string): P
 }
 
 /**
- * Dynamic helper to ensure an audience exists in Forke Mail by name.
+ * Dynamic helper to ensure an audience exists in senvor by name.
  */
 async function ensureAudienceByName(name: string, apiKey: string): Promise<string | null> {
   const existingId = await findAudienceByName(name, apiKey)
@@ -1808,24 +1562,24 @@ async function ensureAudienceByName(name: string, apiKey: string): Promise<strin
       body: JSON.stringify({ name }),
     }, apiKey)
     if (!res.ok) {
-      console.error(`Failed to create Forke Mail audience "${name}":`, await res.text())
+      console.error(`Failed to create senvor audience "${name}":`, await res.text())
       return null
     }
     const json = (await res.json()) as { id?: string }
     return json.id ?? null
   } catch (err) {
-    console.error(`Error creating Forke Mail audience "${name}":`, err)
+    console.error(`Error creating senvor audience "${name}":`, err)
     return null
   }
 }
 
 /**
- * Sync active database administrators to the "Forke Admins" Forke Mail audience.
+ * Sync active database administrators to the "Forke Admins" senvor audience.
  */
-export async function syncAdminsToForkeMail(): Promise<{ success: boolean; syncedCount: number }> {
+export async function syncAdminsToSenvor(): Promise<{ success: boolean; syncedCount: number }> {
   const apiKey = resolveMailApiKey()
   if (!apiKey) {
-    console.warn('⚠️ FORKE_MAIL_API_KEY is not configured. Skipping admin sync.')
+    console.warn('⚠️ SENVOR_API_KEY is not configured. Skipping admin sync.')
     return { success: false, syncedCount: 0 }
   }
 
@@ -1852,7 +1606,7 @@ export async function syncAdminsToForkeMail(): Promise<{ success: boolean; synce
     const syncedCount = await syncContactsToAudience(audienceId, emails, apiKey)
     return { success: true, syncedCount }
   } catch (err) {
-    console.error('Error syncing admins to Forke Mail:', err)
+    console.error('Error syncing admins to senvor:', err)
     return { success: false, syncedCount: 0 }
   }
 }
@@ -1895,7 +1649,7 @@ export async function sendDatabaseBackupNotification(
   expiryTime: string
 ): Promise<boolean> {
   // Try to sync admins first
-  await syncAdminsToForkeMail()
+  await syncAdminsToSenvor()
 
   try {
     const { db } = await import('./db')
@@ -1983,7 +1737,7 @@ export async function sendBackupReportNotification(
   tier: string,
   sizeBytes?: number
 ): Promise<boolean> {
-  await syncAdminsToForkeMail()
+  await syncAdminsToSenvor()
 
   try {
     const { db } = await import('./db')
@@ -2042,7 +1796,7 @@ export function buildBackupFailureEmail(tier: string, errorMessage: string, maxW
  * Alerts all active admins that a scheduled production database backup failed.
  */
 export async function sendBackupFailureAlert(tier: string, errorMessage: string): Promise<boolean> {
-  await syncAdminsToForkeMail()
+  await syncAdminsToSenvor()
 
   try {
     const { db } = await import('./db')

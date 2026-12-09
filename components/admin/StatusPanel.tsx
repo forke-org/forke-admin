@@ -15,7 +15,6 @@ import { ExternalLink, RefreshCw } from 'lucide-react'
 import { getStatusOverviewAction, type CheckState, type StatusOverview } from '@/lib/actions/status-actions'
 import { PanelSkeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/utils/cn'
-import MailGuardCard from '@/components/admin/MailGuardCard'
 
 const STATE_STYLE: Record<CheckState, string> = {
   operational: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300',
@@ -86,7 +85,6 @@ export default function StatusPanel() {
 
   const internal = data?.internal ?? []
   const worst: CheckState = internal.some((c) => c.state === 'down') ? 'down' : internal.some((c) => c.state === 'degraded') ? 'degraded' : 'operational'
-  const mail = data?.mail?.windows?.['7d']
 
   return (
     <div className="flex flex-col min-h-0 flex-grow gap-5 overflow-y-auto pr-1">
@@ -97,7 +95,7 @@ export default function StatusPanel() {
             {data && <Pill state={worst} />}
           </div>
           <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
-            Private checks from this server, refreshed every 30 seconds. The public page shows Forke and Forke Mail components, measured from outside.
+            Private checks from this server, refreshed every 30 seconds. The public page shows Forke's components, measured from outside.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -113,8 +111,6 @@ export default function StatusPanel() {
       </div>
 
       {error && <p className="text-xs text-red-300">{error}</p>}
-
-      <MailGuardCard />
 
       <Card title="Servers and apps" subtitle={data ? `Checked ${ago(data.checkedAt)} over localhost` : undefined}>
         <div className="divide-y divide-[var(--color-border)]">
@@ -133,7 +129,7 @@ export default function StatusPanel() {
         </div>
       </Card>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-5">
         <Card title="Public status page" subtitle={data?.publicUpdatedAt ? `Outside checks, updated ${ago(data.publicUpdatedAt)}` : 'Waiting for the first outside check'}>
           {data?.publicServices?.length ? (
             <div className="divide-y divide-[var(--color-border)]">
@@ -152,26 +148,6 @@ export default function StatusPanel() {
           )}
         </Card>
 
-        <Card title="Email delivery (7 days)" subtitle="All Forke Mail accounts, from mail.forke.space/api/public/status">
-          {mail ? (
-            <div className="grid grid-cols-2 gap-px bg-[var(--color-border)]">
-              {[
-                ['Delivered', pct(mail.delivery_rate), `${(mail.delivered ?? 0).toLocaleString()} of ${(mail.sent ?? 0).toLocaleString()}`],
-                ['Typical delivery', mail.delivery_seconds_p50 == null ? '—' : `${mail.delivery_seconds_p50.toFixed(1)}s`, `95% within ${mail.delivery_seconds_p95 == null ? '—' : `${mail.delivery_seconds_p95.toFixed(1)}s`}`],
-                ['Bounce rate', pct(mail.bounce_rate), `pauses above ${pct(data?.mail?.limits?.max_bounce_rate, 1)}`],
-                ['Complaints', pct(mail.complaint_rate, 3), `pauses above ${pct(data?.mail?.limits?.max_complaint_rate, 1)}`],
-              ].map(([label, value, sub]) => (
-                <div key={label} className="bg-[#0a0a0c] px-4 py-3">
-                  <p className="text-[10px] uppercase tracking-wider font-mono text-[var(--color-text-muted)]">{label}</p>
-                  <p className="text-lg text-white font-medium mt-1">{value}</p>
-                  <p className="text-[11px] text-[var(--color-text-muted)]">{sub}</p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="px-4 py-6 text-xs text-[var(--color-text-muted)]">Forke Mail metrics are unavailable.</p>
-          )}
-        </Card>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">

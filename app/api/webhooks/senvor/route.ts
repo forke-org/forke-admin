@@ -16,7 +16,7 @@ import { logAudit } from '@/lib/actions/audit-actions'
 
 export const dynamic = 'force-dynamic'
 
-// Forke Mail signs `${Webhook-Id}.${Webhook-Timestamp}.${raw body}` with the
+// senvor signs `${Webhook-Id}.${Webhook-Timestamp}.${raw body}` with the
 // endpoint's whsec_ secret (HMAC-SHA256, hex, prefixed "v1="). Retries keep
 // the same Webhook-Id, so it doubles as the idempotency key.
 const MAX_SKEW_SECONDS = 5 * 60
@@ -43,7 +43,7 @@ function validSignature(secret: string, id: string, timestamp: string, raw: stri
 }
 
 export async function POST(request: NextRequest) {
-  const secret = process.env.FORKE_MAIL_WEBHOOK_SECRET
+  const secret = process.env.SENVOR_WEBHOOK_SECRET
   if (!secret) {
     return NextResponse.json({ error: 'not_configured' }, { status: 503 })
   }
@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
   try {
     const changed = await db.transaction(async (tx) => {
       const fresh = await tx.execute(sql`
-        INSERT INTO forke_mail_webhook_deliveries (delivery_id, event_type)
+        INSERT INTO email_webhook_deliveries (delivery_id, event_type)
         VALUES (${id}, ${event.type})
         ON CONFLICT (delivery_id) DO NOTHING
         RETURNING delivery_id`)
@@ -84,7 +84,7 @@ export async function POST(request: NextRequest) {
       if (freshRows.length === 0) return null
 
       if (event.type === 'contact.deleted') {
-        // Forke Mail deletes a contact 30 days after it stopped being active,
+        // senvor deletes a contact 30 days after it stopped being active,
         // keeping only its suppression record. Mirror that: drop the row unless
         // the person has since signed up again (status back to active).
         const res = await tx.execute(sql`
@@ -116,13 +116,13 @@ export async function POST(request: NextRequest) {
         action: changed === 'deleted' ? 'subscriber.removed' : `subscriber.${changed}`,
         category: 'system',
         target: email,
-        metadata: { source: 'forke-mail', reason: event.data?.suppression_source ?? null },
-        actorName: 'Forke Mail',
+        metadata: { source: 'senvor', reason: event.data?.suppression_source ?? null },
+        actorName: 'senvor',
       })
     }
     return new NextResponse(null, { status: 204 })
   } catch (err) {
-    console.error('Forke Mail webhook failed:', err)
+    console.error('senvor webhook failed:', err)
     return NextResponse.json({ error: 'try_later' }, { status: 503 })
   }
 }

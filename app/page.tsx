@@ -113,7 +113,6 @@ import BlogPanel from '@/components/admin/BlogPanel'
 import VmOverviewPanel from '@/components/admin/VmOverviewPanel'
 import DocsAssistantPanel from '@/components/admin/DocsAssistantPanel'
 import StatusPanel from '@/components/admin/StatusPanel'
-import MailUsersPanel from '@/components/admin/MailUsersPanel'
 import ActivityFeedPanel from '@/components/admin/ActivityFeedPanel'
 import BucketsPanel from '@/components/admin/BucketsPanel'
 import TrackerPanel from '@/components/admin/TrackerPanel'
@@ -177,7 +176,7 @@ export default function AdminDashboard() {
   
   // Navigation states
   const [activeTab, setActiveTab] = useState<
-    'dashboard' | 'owner-approval' | 'developer-ban' | 'enquiries' | 'admins' | 'subscribers' | 'tracker' | 'blogs' | 'changelog' | 'activity' | 'database' | 'buckets' | 'vm-overview' | 'sql-editor' | 'backups' | 'status' | 'mail-users' | 'ai-assistant' | null
+    'dashboard' | 'owner-approval' | 'developer-ban' | 'enquiries' | 'admins' | 'subscribers' | 'tracker' | 'blogs' | 'changelog' | 'activity' | 'database' | 'buckets' | 'vm-overview' | 'sql-editor' | 'backups' | 'status' | 'ai-assistant' | null
   >(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [activityLive, setActivityLive] = useState(true)
@@ -212,7 +211,7 @@ export default function AdminDashboard() {
       }
       const validTabs = [
         'dashboard', 'owner-approval', 'developer-ban', 'enquiries',
-        'admins', 'subscribers', 'tracker', 'blogs', 'changelog', 'activity', 'database', 'vm-overview', 'sql-editor', 'buckets', 'backups', 'status', 'mail-users', 'ai-assistant'
+        'admins', 'subscribers', 'tracker', 'blogs', 'changelog', 'activity', 'database', 'vm-overview', 'sql-editor', 'buckets', 'backups', 'status', 'ai-assistant'
       ]
       if (tab === 'db-overview' || tab === 'db-monitoring') {
         setActiveTab('vm-overview')
@@ -1002,7 +1001,7 @@ export default function AdminDashboard() {
            enq.message.toLowerCase().includes(searchQuery.toLowerCase())
   })
 
-  // Lifecycle status mirrored from Forke Mail; paused counts as its own bucket.
+  // Lifecycle status mirrored from senvor; paused counts as its own bucket.
   const subscriberBucket = (sub: any): string => {
     const status = sub.status || 'active'
     if (status === 'active' && sub.pausedUntil && new Date(sub.pausedUntil) > new Date()) return 'paused'
@@ -2123,7 +2122,7 @@ export default function AdminDashboard() {
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
-                    Email subscriptions and attribution. Status syncs from Forke Mail: only active subscribers receive broadcasts.
+                    Email subscriptions and attribution. Status syncs from senvor: only active subscribers receive broadcasts.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -2530,12 +2529,6 @@ export default function AdminDashboard() {
           {activeTab === 'status' && (
             <div className="flex-grow min-h-0 h-full flex flex-col">
               <StatusPanel />
-            </div>
-          )}
-
-          {activeTab === 'mail-users' && (
-            <div className="flex-grow min-h-0 h-full flex flex-col">
-              <MailUsersPanel />
             </div>
           )}
 

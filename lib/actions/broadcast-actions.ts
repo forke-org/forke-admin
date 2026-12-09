@@ -533,7 +533,7 @@ async function executeBroadcastDispatch(id: string, row: typeof broadcastApprova
         .update(broadcastApprovals)
         .set({
           status: 'failed',
-          error: broadcastResult.error || 'Failed to dispatch broadcast via Forke Mail',
+          error: broadcastResult.error || 'Failed to dispatch broadcast via senvor',
           updatedAt: new Date(),
         })
         .where(eq(broadcastApprovals.id, id))
@@ -559,7 +559,7 @@ async function executeBroadcastDispatch(id: string, row: typeof broadcastApprova
 }
 
 /**
- * Approve a broadcast request and trigger the bulk email to Forke Mail audience.
+ * Approve a broadcast request and trigger the bulk email to senvor audience.
  */
 export async function approveBroadcastAction(id: string): Promise<{
   success: boolean

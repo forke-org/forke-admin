@@ -21,7 +21,7 @@ import { isAdminAuthenticated } from '@/lib/admin-actions'
 const execFileAsync = promisify(execFile)
 
 // Private status for the admin panel. The public page (status.forke.space)
-// shows the Website, Dashboard, API and Forke Mail; this adds everything that
+// shows the Website, Dashboard and API; this adds everything that
 // must stay internal: the admin app itself, the database, processes, cron
 // jobs and backups. All checks run from this server over localhost.
 
@@ -41,7 +41,6 @@ export interface StatusOverview {
   internal: ServiceCheck[]
   publicServices: { id: string; name: string; status: CheckState; uptime90: number | null; lastMs: number | null }[] | null
   publicUpdatedAt: string | null
-  mail: any | null
   cron: { name: string; lastRun: string | null; state: CheckState }[]
   backup: { status: string; tier: string; finishedAt: string | null; sizeBytes: number | null } | null
   processes: { name: string; status: string; restarts: number; memoryMb: number; uptimeSince: string | null }[] | null
@@ -127,20 +126,18 @@ export async function getStatusOverviewAction(): Promise<{ success: boolean; dat
   if (!(await isAdminAuthenticated())) return { success: false, error: 'Unauthorized' }
 
   const internalToken = process.env.INTERNAL_API_TOKEN || ''
-  const [internal, cron, processes, pub, mailRes, backupRows] = await Promise.all([
+  const [internal, cron, processes, pub, backupRows] = await Promise.all([
     Promise.all([
       probe('admin', 'Admin panel', 'admin.forke.space (this app)', 'http://127.0.0.1:3002/login'),
       probe('marketing', 'Website', 'forke.space on port 3000', 'http://127.0.0.1:3000/'),
       probe('dashboard', 'Dashboard', 'dashboard.forke.space on port 3001', 'http://127.0.0.1:3001/signin'),
       probe('backend', 'API', 'api.forke.space on port 8080', 'http://127.0.0.1:8080/health'),
       probe('telemetry', 'API telemetry', 'internal token check', 'http://127.0.0.1:8080/api/v1/system/telemetry', { Authorization: `Bearer ${internalToken}` }),
-      probe('mail', 'Forke Mail', 'mail.forke.space on port 8085', 'http://127.0.0.1:8085/healthz'),
       databaseCheck(),
     ]),
     cronStatus(),
     pm2Processes(),
     publicStatus(),
-    fetch('http://127.0.0.1:8085/api/public/status', { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     db.select().from(backupRuns).orderBy(desc(backupRuns.startedAt)).limit(1).catch(() => []),
   ])
 
@@ -152,7 +149,6 @@ export async function getStatusOverviewAction(): Promise<{ success: boolean; dat
       internal,
       publicServices: pub.services,
       publicUpdatedAt: pub.updatedAt,
-      mail: mailRes,
       cron,
       backup: latest
         ? { status: latest.status, tier: latest.tier, finishedAt: latest.finishedAt ? new Date(latest.finishedAt).toISOString() : null, sizeBytes: latest.sizeBytes ?? null }
